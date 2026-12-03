@@ -51,6 +51,20 @@
       </div>
       <span id="modePill" class="rounded-full border border-navy-600 px-2.5 py-1 text-xs text-slate-300">Connecting...</span>
 
+      <!-- Student picker: just a name, no login. Only used to keep a history. -->
+      <div class="flex items-center gap-2">
+        <label class="sr-only" for="studentSelect">Student</label>
+        <select id="studentSelect" class="rounded-lg border border-navy-600 bg-navy-850 px-3 py-1.5 text-sm text-slate-200">
+          <option value="">Guest (no history)</option>
+        </select>
+        <button id="addStudentBtn" type="button" class="rounded-lg border border-navy-600 px-3 py-1.5 text-sm text-slate-300 hover:bg-navy-800">Add student</button>
+      </div>
+
+      <div class="flex overflow-hidden rounded-lg border border-navy-600 text-sm" role="group" aria-label="View">
+        <button type="button" data-view="work" class="view-btn px-3 py-1.5">Workspace</button>
+        <button type="button" data-view="history" class="view-btn px-3 py-1.5">History</button>
+      </div>
+
       <div class="flex overflow-hidden rounded-lg border border-navy-600 text-sm" role="group" aria-label="Language">
         <button type="button" data-lang="en" class="lang-btn px-3 py-1.5">English</button>
         <button type="button" data-lang="hinglish" class="lang-btn px-3 py-1.5">Hinglish</button>
@@ -63,11 +77,31 @@
     </div>
   </header>
 
+  <!-- Add a student (shown when "Add student" is pressed) -->
+  <form id="addStudentForm" class="mx-auto hidden max-w-[1400px] flex-wrap items-center gap-2 px-4 pt-3">
+    <label for="newStudentName" class="text-sm text-slate-300">New student's name</label>
+    <input id="newStudentName" maxlength="40" autocomplete="off"
+           class="w-56 rounded-md border border-navy-700 bg-navy-950 px-3 py-1.5 text-sm">
+    <button type="submit" class="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-blue-500">Save</button>
+    <button type="button" id="cancelAddStudent" class="px-2 py-1.5 text-sm text-slate-400 hover:text-slate-200">Cancel</button>
+  </form>
+
   <!-- ===================== Banners (mock data, template hints, errors) ===================== -->
   <div id="banners" class="mx-auto max-w-[1400px] space-y-2 px-4 pt-3" aria-live="polite"></div>
 
-  <!-- ===================== Three panels ===================== -->
-  <main class="mx-auto grid max-w-[1400px] gap-4 px-4 py-4 lg:grid-cols-12">
+  <!-- ===================== History view ===================== -->
+  <section id="historyView" class="mx-auto hidden max-w-[1400px] px-4 py-4" aria-labelledby="historyTitle">
+    <div class="card p-4">
+      <div class="mb-3 flex items-center justify-between">
+        <h2 id="historyTitle" class="label">History</h2>
+        <span id="historyWho" class="text-xs text-slate-400"></span>
+      </div>
+      <div id="historyBody"></div>
+    </div>
+  </section>
+
+  <!-- ===================== Three panels (the workspace) ===================== -->
+  <main id="workView" class="mx-auto grid max-w-[1400px] gap-4 px-4 py-4 lg:grid-cols-12">
 
     <!-- Left: the photo -->
     <section class="card p-4 lg:col-span-3" aria-labelledby="photoTitle">
@@ -154,6 +188,9 @@ const app = {
   validation: null,     // result of /api/check
   tutor: null,          // tutor view from the server
   error: null,
+  students: [],         // [{id, name}] for the picker
+  studentId: null,      // the chosen student (null = guest: nothing is saved)
+  view: "work",         // "work" or "history"
 };
 
 const $ = (id) => document.getElementById(id);
@@ -183,6 +220,15 @@ const ERRORS = {
   unknown:             ["Not yet classified", "The broken step is certain, but it does not match a pattern we can name yet."],
 };
 const SAMPLE_NAMES = { correct: "Correct working", sign_error: "Sign error", zero_product: "Zero-product mistake" };
+const LEVEL_NAMES = ["Nudge", "Concept", "Check with a number", "Worked example", "Guided explanation"];
+
+// Remembering the chosen student in this browser is only a convenience: it may fail.
+function remember(key, value) {
+  try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch { /* ignore */ }
+}
+function recall(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
 
 // =====================================================================
 // Small helpers
@@ -687,7 +733,10 @@ async function checkWorking() {
     return;
   }
   await withLoading("Checking each step with SymPy...", async () => {
-    const data = await postJson("/api/check", { question: app.question, steps, language: app.language });
+    const data = await postJson("/api/check", {
+      question: app.question, steps, language: app.language,
+      student_id: app.studentId,  // only to save history: the tutor never uses it
+    });
     app.sessionId = data.session_id;
     app.validation = data.validation;
     app.tutor = data.tutor;
@@ -715,6 +764,107 @@ async function setLanguage(lang) {
 }
 
 // =====================================================================
+// Students and history (a profile only STORES history; it never changes the tutor)
+// =====================================================================
+
+async function loadStudents() {
+  try {
+    app.students = await api("/api/students");
+  } catch (err) {
+    app.error = err.message;
+    renderBanners();
+    return;
+  }
+  const select = $("studentSelect");
+  select.replaceChildren(el("option", "", "Guest (no history)"));
+  select.firstChild.value = "";
+  app.students.forEach((s) => {
+    const opt = el("option", "", s.name);
+    opt.value = String(s.id);
+    select.append(opt);
+  });
+  if (!app.students.some((s) => s.id === app.studentId)) app.studentId = null;  // e.g. a deleted database
+  select.value = app.studentId === null ? "" : String(app.studentId);
+}
+
+function chooseStudent(id) {
+  app.studentId = id;
+  remember("mathxray.student", id === null ? null : String(id));
+  $("studentSelect").value = id === null ? "" : String(id);
+  if (app.view === "history") renderHistory();
+}
+
+async function addStudent(name) {
+  await withLoading("Adding student...", async () => {
+    const student = await postJson("/api/students", { name });
+    $("addStudentForm").classList.replace("flex", "hidden");
+    await loadStudents();
+    chooseStudent(student.id);
+  });
+}
+
+function setView(view) {
+  app.view = view;
+  document.querySelectorAll(".view-btn").forEach((b) => {
+    const on = b.dataset.view === view;
+    b.setAttribute("aria-pressed", on);
+    b.className = `view-btn px-3 py-1.5 ${on ? "bg-blue-600 text-white" : "text-slate-300 hover:bg-navy-800"}`;
+  });
+  $("workView").classList.toggle("hidden", view !== "work");
+  $("historyView").classList.toggle("hidden", view !== "history");
+  if (view === "history") renderHistory();
+}
+
+function formatDate(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? iso : d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+async function renderHistory() {
+  const body = $("historyBody");
+  body.replaceChildren();
+  const student = app.students.find((s) => s.id === app.studentId);
+  $("historyWho").textContent = student ? student.name : "";
+  if (!student) {
+    body.append(el("p", "text-sm text-slate-400", "Pick a student (or add one) in the header to keep and see a history. Guest work is not saved."));
+    return;
+  }
+  let rows;
+  try {
+    rows = await api(`/api/students/${student.id}/history`);
+  } catch (err) {
+    body.append(el("p", "text-sm text-red-300", err.message));
+    return;
+  }
+  if (!rows.length) {
+    body.append(el("p", "text-sm text-slate-400", `No attempts yet. Check a piece of work while ${student.name} is selected.`));
+    return;
+  }
+  const wrap = el("div", "overflow-x-auto");
+  const table = el("table", "w-full min-w-[640px] text-sm");
+  const head = el("tr", "text-left text-xs text-slate-400");
+  ["Date", "Question", "First mistake", "Hint level reached", "Solved"].forEach((h) => head.append(el("th", "pb-2 pr-4 font-medium", h)));
+  table.append(head);
+  rows.forEach((r) => {
+    const tr = el("tr", "border-t border-navy-700 align-top");
+    tr.append(el("td", "py-2 pr-4 whitespace-nowrap text-slate-300", formatDate(r.created_at)));
+    const q = el("td", "py-2 pr-4");
+    renderLatex(q, toLatex(r.question || "(no question)"));
+    tr.append(q);
+    const mistake = r.error_type ? `${(ERRORS[r.error_type] || ERRORS.unknown)[0]} (step ${r.first_error_step})` : "None";
+    tr.append(el("td", `py-2 pr-4 ${r.error_type ? "text-red-300" : "text-slate-400"}`, mistake));
+    const level = r.max_level === null || r.max_level < 0 ? "No hints needed" : `${r.max_level}: ${LEVEL_NAMES[r.max_level]}`;
+    tr.append(el("td", "py-2 pr-4 text-slate-300", level));
+    const solved = el("td", "py-2");
+    solved.append(r.solved ? tag("Yes", "bg-emerald-500/15 text-emerald-300") : tag("Not yet", "bg-amber-400/15 text-amber-300"));
+    tr.append(solved);
+    table.append(tr);
+  });
+  wrap.append(table);
+  body.append(wrap);
+}
+
+// =====================================================================
 // Start-up
 // =====================================================================
 
@@ -734,6 +884,20 @@ window.addEventListener("DOMContentLoaded", async () => {
     renderAnalysis();
   });
   document.querySelectorAll(".lang-btn").forEach((b) => b.addEventListener("click", () => setLanguage(b.dataset.lang)));
+  document.querySelectorAll(".view-btn").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
+
+  // Students: pick one, or add one by name
+  $("studentSelect").addEventListener("change", (e) => chooseStudent(e.target.value ? Number(e.target.value) : null));
+  $("addStudentBtn").addEventListener("click", () => {
+    $("addStudentForm").classList.replace("hidden", "flex");
+    $("newStudentName").focus();
+  });
+  $("cancelAddStudent").addEventListener("click", () => $("addStudentForm").classList.replace("flex", "hidden"));
+  $("addStudentForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    addStudent($("newStudentName").value);
+    $("newStudentName").value = "";
+  });
 
   // Drag and drop a photo onto the upload box
   const zone = $("dropZone");
@@ -746,6 +910,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
 
   renderAll();
+  setView("work");
+  const saved = recall("mathxray.student");
+  app.studentId = saved ? Number(saved) : null;
+  await loadStudents();
   await refreshStatus();
   if (!app.status) {
     app.error = "Could not reach the server. Is it still running?";

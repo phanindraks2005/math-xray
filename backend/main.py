@@ -11,6 +11,7 @@ Then open http://127.0.0.1:8000
 """
 
 import logging
+import sqlite3
 import uuid
 from collections import OrderedDict
 from pathlib import Path
@@ -20,6 +21,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
+from backend import db
 from backend import extract as ex
 from backend.llm import available_models, is_mock, model_list
 from backend.tutor import LEVEL_NAMES, respond, set_language, start_tutoring
@@ -35,26 +37,39 @@ MAX_TEXT = 200
 app = FastAPI(title="Math X-Ray")
 
 # ---------------------------------------------------------------------------
-# Sessions: kept in memory (no database). Oldest ones are dropped after 200.
+# Live tutor sessions: kept in memory. Oldest ones are dropped after 200.
+# Each one remembers which saved attempt (if any) its progress belongs to.
 # ---------------------------------------------------------------------------
 
 MAX_SESSIONS = 200
-sessions = OrderedDict()
+sessions = OrderedDict()  # session id -> (tutor state, attempt id or None)
 
 
-def save_session(state):
+def save_session(state, attempt_id=None):
     session_id = uuid.uuid4().hex
-    sessions[session_id] = state
+    sessions[session_id] = (state, attempt_id)
     while len(sessions) > MAX_SESSIONS:
         sessions.popitem(last=False)
     return session_id
 
 
 def load_session(session_id):
-    state = sessions.get(session_id)
-    if state is None:
+    """Returns (tutor state, attempt id or None)."""
+    entry = sessions.get(session_id)
+    if entry is None:
         raise HTTPException(404, "This session has expired. Please press 'Check my working' again.")
-    return state
+    return entry
+
+
+def save_progress(attempt_id, state):
+    """Store the tutor session's stats in the student's history. A database
+    problem must never stop the tutoring, so it is only logged."""
+    if attempt_id is None:
+        return
+    try:
+        db.save_tutor_session(attempt_id, state)
+    except sqlite3.Error as e:
+        log.warning("Could not save tutor progress for attempt %s: %s", attempt_id, e)
 
 
 def tutor_view(state):
@@ -78,6 +93,11 @@ class CheckRequest(BaseModel):
     question: str = ""
     steps: list[str]
     language: str = "en"
+    student_id: Optional[int] = None  # only used to SAVE history; never changes the tutor
+
+
+class StudentRequest(BaseModel):
+    name: str
 
 
 class ReplyRequest(BaseModel):
@@ -125,32 +145,66 @@ def check(req: CheckRequest):
     if len(req.steps) > MAX_STEPS or any(len(s) > MAX_TEXT for s in req.steps + [req.question]):
         raise HTTPException(400, f"Please keep it to {MAX_STEPS} steps of at most {MAX_TEXT} characters.")
 
+    if req.student_id is not None and db.get_student(req.student_id) is None:
+        raise HTTPException(404, "That student was not found. Please pick a student again.")
+
     validation = validate_steps(req.steps, question=req.question or None)
     try:
         state = start_tutoring(req.question, req.steps, validation, req.language)
     except ValueError as e:
         raise HTTPException(400, f"Could not read the question: {e}. Please check the question line.")
-    return {"session_id": save_session(state), "validation": validation, "tutor": tutor_view(state)}
+
+    attempt_id = None
+    if req.student_id is not None:  # history only: the tutor above never saw the student
+        try:
+            attempt_id = db.record_attempt(req.student_id, req.question, req.steps, validation)
+        except sqlite3.Error as e:
+            log.warning("Could not save the attempt: %s", e)
+        save_progress(attempt_id, state)
+    return {"session_id": save_session(state, attempt_id), "validation": validation, "tutor": tutor_view(state)}
 
 
 @app.post("/api/reply")
 def reply(req: ReplyRequest):
     """The student's corrected step or answer -> SymPy check -> next message."""
-    state = load_session(req.session_id)
+    state, attempt_id = load_session(req.session_id)
     text = req.text.strip()
     if not text:
         raise HTTPException(400, "Please type your step or answer first.")
     if len(text) > MAX_TEXT:
         raise HTTPException(400, f"Please keep your answer under {MAX_TEXT} characters.")
     respond(state, text)
+    save_progress(attempt_id, state)
     return tutor_view(state)
 
 
 @app.post("/api/language")
 def language(req: LanguageRequest):
-    state = load_session(req.session_id)
+    state, _ = load_session(req.session_id)
     set_language(state, req.language)
     return tutor_view(state)
+
+
+# --- Students and history (no login: just a name) -------------------------------
+
+@app.get("/api/students")
+def students():
+    return db.list_students()
+
+
+@app.post("/api/students")
+def add_student(req: StudentRequest):
+    try:
+        return db.add_student(req.name)
+    except ValueError as e:  # empty, too long, or a name that already exists
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/students/{student_id}/history")
+def student_history(student_id: int):
+    if db.get_student(student_id) is None:
+        raise HTTPException(404, "That student was not found.")
+    return db.history(student_id)
 
 
 @app.exception_handler(Exception)

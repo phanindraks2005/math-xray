@@ -14,6 +14,29 @@ equations (factorising, the quadratic formula, and completing the square with le
 
 ---
 
+## Features
+
+- **Reads handwriting** from a photo (Gemini), with a confidence score per line; unsure
+  lines are shown grey to confirm, and every line can be edited or typed by hand.
+- **Finds the first broken step** with SymPy: red for the first error, amber for lines
+  carried forward from it, blue for given lines, green for correct ones.
+- **Names the mistake** (sign error, arithmetic slip, zero-product rule, wrong
+  coefficient, discriminant error, wrong formula), or offers an AI *hypothesis*.
+- **Counterexample Lab:** a computed number experiment that shows the mistake.
+- **Adaptive hint ladder (levels 0-4)** driven only by the student's replies, with an
+  **answer-leak guard** that checks every hint with SymPy.
+- **English / Hinglish.**
+- **Quadratic equations three ways:** factorising, the quadratic formula, and
+  completing the square with letters (`ax^2 + bx + c = 0`).
+- **Free-tier friendly:** model rotation, cached readings, offline demo mode.
+- **Student profiles and history:** pick or add a student by name (no login). Each
+  checked piece of work is saved with its date, question, first mistake, the highest
+  hint level reached and whether it was solved, and shown in a **History** view.
+  The profile only *stores* history: the tutor never reads it, so hints still depend
+  only on the student's replies in the current session.
+
+---
+
 ## How it works
 
 ```
@@ -149,7 +172,9 @@ Read one photo from the command line (this **does** call Gemini, unless it is ca
 
 ```
 backend/
-  main.py            FastAPI routes: /api/extract, /api/check, /api/reply, /api/language, /api/status
+  main.py            FastAPI routes: /api/extract, /api/check, /api/reply, /api/language, /api/status,
+                     /api/students, /api/students/{id}/history
+  db.py              student profiles and history (SQLite, Python's built-in sqlite3)
   llm.py             the only file that talks to Gemini (model rotation, retries, timeouts)
   extract.py         photo -> steps (prompt, JSON check, retry, cache, samples)
   validate.py        THE CORE: parse each line and check it with SymPy
@@ -161,7 +186,8 @@ samples/             saved examples: correct, sign_error, zero_product
 tests/               pytest tests for every module
 ```
 
-No database: tutoring sessions are kept in memory.
+Student profiles and history are kept in SQLite (`data/mathxray.db`, created on first
+use, not committed). Live tutoring sessions are kept in memory.
 
 ## Known limits
 
@@ -172,7 +198,8 @@ No database: tutoring sessions are kept in memory.
   fixed seed this is reproducible, and in practice very reliable for school algebra.
 - The leak guard compares parsed maths, so a split middle term written as one line
   (`x^2 - 2x - 3x + 6 = 0`) looks like a harmless restatement of the question.
-- Sessions are lost when the server restarts.
+- A live tutoring session is lost when the server restarts (the saved history is kept).
+- No login: anyone using the page can pick any student name.
 
 ## Roadmap
 
