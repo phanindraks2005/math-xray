@@ -1,0 +1,105 @@
+"""
+End-to-end tests of the web API (backend/main.py) in offline mode (MOCK=1):
+no real Gemini calls. Run with:  pytest
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.main import app
+
+client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    monkeypatch.setenv("MOCK", "1")
+
+
+def check(steps, question="x^2 - 5x + 6 = 0"):
+    r = client.post("/api/check", json={"question": question, "steps": steps, "language": "en"})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def reply(session_id, text):
+    r = client.post("/api/reply", json={"session_id": session_id, "text": text})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_home_page_is_served():
+    r = client.get("/")
+    assert r.status_code == 200 and "Math X-Ray" in r.text
+
+
+def test_status_reports_mock_mode_and_samples():
+    data = client.get("/api/status").json()
+    assert data["mock"] is True
+    assert data["samples"] == ["correct", "sign_error", "zero_product"]
+
+
+def test_try_a_sample():
+    data = client.post("/api/extract", data={"sample": "zero_product"}).json()
+    assert data["source"] == "mock" and "saved example" in data["warning"]
+    assert [s["needs_confirm"] for s in data["steps"]] == [False, False, True, False]
+
+
+def test_uploaded_photo_in_mock_mode_shows_a_sample_with_a_warning():
+    r = client.post("/api/extract", files={"photo": ("work.jpg", b"jpeg-bytes", "image/jpeg")})
+    assert r.status_code == 200 and r.json()["warning"]
+
+
+def test_wrong_file_type_gets_a_clear_message():
+    r = client.post("/api/extract", files={"photo": ("work.pdf", b"%PDF", "application/pdf")})
+    assert r.status_code == 400 and "photo" in r.json()["detail"]
+
+
+def test_full_flow_from_check_to_solved():
+    data = check(["x^2 - 5x + 6 = 0", "(x+2)(x-3) = 0", "x = -2 or x = 3"])
+    v, t = data["validation"], data["tutor"]
+    assert [s["status"] for s in v["steps"]] == ["valid", "first_error", "carried"]
+    assert v["final_answer"] == "incorrect"
+    assert t["level"] == 0 and t["error_type"] == "sign_error" and t["counterexample"]["x"] == 1
+
+    t = reply(data["session_id"], "(x-2)(x-3) = 0")
+    assert t["phase"] == "continue"
+    t = reply(data["session_id"], "x = 2 or x = 3")
+    assert t["phase"] == "done"
+
+
+def test_internal_tutor_fields_stay_on_the_server():
+    data = check(["x^2 - 5x + 6 = 0", "(x+2)(x-3) = 0"])
+    reply(data["session_id"], "(x+2)(x+3) = 0")
+    t = reply(data["session_id"], "(x-2)(x+3) = 0")      # level 2: a diagnostic question
+    assert t["level"] == 2
+    assert "diagnostic" not in t and "before" not in t and "question" not in t
+
+
+def test_every_tutor_message_has_a_source():
+    data = check(["x^2 - 5x + 6 = 0", "(x+2)(x-3) = 0"])
+    assert all(m["source"] in ("llm", "template") for m in data["tutor"]["messages"])
+
+
+def test_language_switch():
+    data = check(["x^2 - 5x + 6 = 0", "(x+2)(x-3) = 0"])
+    r = client.post("/api/language", json={"session_id": data["session_id"], "language": "hinglish"})
+    assert r.json()["language"] == "hinglish"
+    t = reply(data["session_id"], "(x+2)(x+3) = 0")
+    assert "Har step" in t["messages"][-1]["text"] or "Factorise" in t["messages"][-1]["text"]
+
+
+@pytest.mark.parametrize("path, body, status", [
+    ("/api/reply", {"session_id": "nope", "text": "x=1"}, 404),
+    ("/api/check", {"question": "", "steps": []}, 400),
+    ("/api/check", {"question": "x^2 ?? 5", "steps": ["x = 2"]}, 400),
+])
+def test_friendly_errors(path, body, status):
+    r = client.post(path, json=body)
+    assert r.status_code == status and r.json()["detail"]
+
+
+def test_empty_reply_is_refused():
+    data = check(["x^2 - 5x + 6 = 0", "(x+2)(x-3) = 0"])
+    r = client.post("/api/reply", json={"session_id": data["session_id"], "text": "  "})
+    assert r.status_code == 400 and "type" in r.json()["detail"]

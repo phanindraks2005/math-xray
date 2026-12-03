@@ -198,8 +198,16 @@ def test_leaky_hint_is_regenerated_once(monkeypatch):
     prompts = fake_llm(monkeypatch, ["Easy: x = 2 or x = 3.", "Look closely at the signs in step 2."])
     s = session(SIGN)
     assert last(s) == "Look closely at the signs in step 2."
-    assert s["messages"][-1]["source"] == "fake-model"
+    assert s["messages"][-1]["source"] == "llm" and s["messages"][-1]["model"] == "fake-model"
     assert "rejected" in prompts[1]
+
+
+def test_every_tutor_message_records_its_source():
+    s = session(SIGN)                            # LLM off: hints come from templates
+    respond(s, "(x-2)(x-3)=0")
+    tutor_messages = [m for m in s["messages"] if m["role"] == "tutor"]
+    assert all(m["source"] == "template" for m in tutor_messages)
+    assert all(m["source"] is None for m in s["messages"] if m["role"] == "student")
 
 
 def test_leaking_twice_falls_back_to_template(monkeypatch):

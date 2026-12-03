@@ -21,6 +21,7 @@ def setup(monkeypatch):
     monkeypatch.setenv("MOCK", "0")
     monkeypatch.setenv("GEMINI_MODEL", "main-model")
     monkeypatch.setenv("GEMINI_FALLBACK_MODEL", "backup-model")
+    monkeypatch.setenv("GEMINI_HINT_MODEL", "hint-model")
     monkeypatch.setattr(llm.time, "sleep", lambda seconds: None)
 
 
@@ -34,14 +35,20 @@ def fake_gemini(monkeypatch, outcomes):
 
     def generate_content(model, contents, config):
         calls.append(model)
+        client.timeouts.append(config.http_options.timeout)
         result = outcomes[model].pop(0)
         if isinstance(result, Exception):
             raise result
         return SimpleNamespace(text=result)
 
-    client = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+    client = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content), timeouts=[])
     monkeypatch.setattr(llm, "_get_client", lambda: client)
     return calls
+
+
+def timeouts_used():
+    """Timeout (ms) of each request the fake Gemini received."""
+    return llm._get_client().timeouts
 
 
 def test_answer_from_main_model(monkeypatch):
@@ -76,10 +83,34 @@ def test_client_errors_are_not_retried(monkeypatch):
     assert calls == ["main-model"]
 
 
+def test_photo_requests_use_the_long_timeout(monkeypatch):
+    fake_gemini(monkeypatch, {"main-model": ["OK"]})
+    llm.ask_llm("hi")
+    assert timeouts_used() == [60_000]
+
+
+# --- Hints: one quick model, 1 retry, 10 s timeout ------------------------------------
+
+def test_hint_uses_the_hint_model_and_short_timeout(monkeypatch):
+    calls = fake_gemini(monkeypatch, {"hint-model": ["Look at step 2."]})
+    assert llm.ask_llm("hint please", for_hint=True) == ("Look at step 2.", "hint-model")
+    assert calls == ["hint-model"] and timeouts_used() == [10_000]  # Gemini's minimum is 10 s
+
+
+def test_hint_retries_once_then_gives_up(monkeypatch):
+    # No fallback model and only 1 retry for hints: the tutor then uses a template.
+    calls = fake_gemini(monkeypatch, {"hint-model": [BUSY, BUSY, "too late"]})
+    with pytest.raises(LLMError):
+        llm.ask_llm("hint please", for_hint=True)
+    assert calls == ["hint-model", "hint-model"]
+
+
 def test_default_model_names(monkeypatch):
     monkeypatch.delenv("GEMINI_MODEL")
     monkeypatch.delenv("GEMINI_FALLBACK_MODEL")
+    monkeypatch.delenv("GEMINI_HINT_MODEL")
     assert llm.models_to_try() == ["gemini-3.5-flash", "gemini-3.8-flash"]
+    assert llm.hint_model() == "gemini-3.5-flash-lite"
 
 
 def test_missing_api_key_gives_clear_error(monkeypatch):

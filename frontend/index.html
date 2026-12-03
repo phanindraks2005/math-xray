@@ -1,0 +1,691 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Math X-Ray</title>
+  <link rel="icon" href="data:,">
+
+  <!-- Libraries (all open source, loaded from CDNs): Tailwind CSS, KaTeX, Inter font -->
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <script>
+    // Dark navy / blue theme
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            navy: { 950: "#070d1a", 900: "#0b1426", 850: "#0f1a31", 800: "#13213d", 700: "#1d2e52", 600: "#2a3f6b" },
+          },
+          fontFamily: {
+            sans: ["Inter", "system-ui", "sans-serif"],
+            mono: ["JetBrains Mono", "ui-monospace", "monospace"],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body { background: #070d1a; }
+    .card { background: rgba(15, 26, 49, 0.85); border: 1px solid #1d2e52; border-radius: 0.875rem; }
+    .label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8193b5; font-weight: 600; }
+    .katex { font-size: 1.05em; }
+    .msg { white-space: pre-line; line-height: 1.6; }
+    input:focus, select:focus, button:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }
+  </style>
+</head>
+
+<body class="min-h-screen font-sans text-slate-200 antialiased">
+
+  <!-- ===================== Header ===================== -->
+  <header class="border-b border-navy-700 bg-navy-900/80">
+    <div class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-3 px-4 py-3">
+      <div class="mr-auto">
+        <h1 class="text-lg font-semibold tracking-tight text-white">Math X-Ray</h1>
+        <p class="text-xs text-slate-400">Finds the first step where your working broke. You fix it yourself.</p>
+      </div>
+      <span id="modePill" class="rounded-full border border-navy-600 px-2.5 py-1 text-xs text-slate-300">Connecting...</span>
+
+      <div class="flex overflow-hidden rounded-lg border border-navy-600 text-sm" role="group" aria-label="Language">
+        <button type="button" data-lang="en" class="lang-btn px-3 py-1.5">English</button>
+        <button type="button" data-lang="hinglish" class="lang-btn px-3 py-1.5">Hinglish</button>
+      </div>
+
+      <label class="sr-only" for="sampleSelect">Try a sample</label>
+      <select id="sampleSelect" class="rounded-lg border border-navy-600 bg-navy-850 px-3 py-1.5 text-sm text-slate-200">
+        <option value="" selected disabled>Try a sample</option>
+      </select>
+    </div>
+  </header>
+
+  <!-- ===================== Banners (mock data, template hints, errors) ===================== -->
+  <div id="banners" class="mx-auto max-w-[1400px] space-y-2 px-4 pt-3" aria-live="polite"></div>
+
+  <!-- ===================== Three panels ===================== -->
+  <main class="mx-auto grid max-w-[1400px] gap-4 px-4 py-4 lg:grid-cols-12">
+
+    <!-- Left: the photo -->
+    <section class="card p-4 lg:col-span-3" aria-labelledby="photoTitle">
+      <h2 id="photoTitle" class="label mb-3">Photo</h2>
+      <label id="dropZone" for="photoInput"
+             class="flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-navy-600 bg-navy-950/60 px-4 py-6 text-center hover:border-blue-500">
+        <span class="text-sm font-medium text-slate-200">Upload a photo of your working</span>
+        <span class="mt-1 text-xs text-slate-400">JPG, PNG, WEBP or HEIC, up to 10 MB</span>
+      </label>
+      <input id="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" class="sr-only">
+      <div id="photoBox" class="mt-3"></div>
+      <p id="readBy" class="mt-2 text-xs text-slate-400"></p>
+    </section>
+
+    <!-- Middle: the steps -->
+    <section class="card p-4 lg:col-span-4" aria-labelledby="stepsTitle">
+      <div class="mb-3 flex items-center justify-between">
+        <h2 id="stepsTitle" class="label">Your working</h2>
+        <span id="finalPill"></span>
+      </div>
+
+      <div id="emptySteps" class="rounded-lg bg-navy-950/60 p-4 text-sm text-slate-400">
+        Upload a photo or try a sample. The lines we read will appear here so you can check them.
+      </div>
+
+      <div id="stepsArea" class="hidden">
+        <label for="questionInput" class="text-xs font-medium text-slate-400">Question</label>
+        <input id="questionInput" class="mt-1 w-full rounded-md border border-navy-700 bg-navy-950 px-3 py-2 font-mono text-sm" spellcheck="false">
+        <div id="questionPreview" class="mt-1 min-h-[1.5rem] text-slate-300"></div>
+
+        <div id="stepsList" class="mt-4 space-y-2"></div>
+
+        <button id="addStep" type="button" class="mt-2 text-sm text-blue-400 hover:text-blue-300">Add a step</button>
+
+        <div class="mt-4 border-t border-navy-700 pt-4">
+          <button id="checkBtn" type="button"
+                  class="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:bg-navy-700 disabled:text-slate-400">
+            Check my working
+          </button>
+          <p id="checkHelp" class="mt-2 text-center text-xs text-slate-400"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: the analysis and the tutor -->
+    <section class="space-y-4 lg:col-span-5" aria-label="Analysis">
+      <div id="analysisEmpty" class="card p-5 text-sm text-slate-300">
+        <h2 class="label mb-3">How it works</h2>
+        <ol class="space-y-2 text-slate-300">
+          <li><span class="font-semibold text-white">1.</span> Upload your working, or try a sample.</li>
+          <li><span class="font-semibold text-white">2.</span> Check the lines we read, then press <em>Check my working</em>.</li>
+          <li><span class="font-semibold text-white">3.</span> A computer algebra system (SymPy) finds the first broken step. Hints help you fix it yourself. The answer is never given away.</li>
+        </ol>
+      </div>
+      <div id="analysis" class="hidden space-y-4"></div>
+    </section>
+  </main>
+
+  <!-- ===================== Loading overlay ===================== -->
+  <div id="loading" class="fixed inset-0 z-50 hidden items-center justify-center bg-navy-950/70 backdrop-blur-sm" role="status" aria-live="assertive">
+    <div class="flex items-center gap-3 rounded-xl border border-navy-600 bg-navy-900 px-5 py-4">
+      <span class="h-5 w-5 animate-spin rounded-full border-2 border-blue-400 border-t-transparent"></span>
+      <span id="loadingText" class="text-sm text-slate-200">Working...</span>
+    </div>
+  </div>
+
+<script>
+// =====================================================================
+// State: everything the page knows lives in this one object.
+// =====================================================================
+const app = {
+  status: null,         // from /api/status: mock mode, models
+  language: "en",
+  question: "",
+  steps: [],            // [{text, raw, needsConfirm, confirmed, confidence}]
+  source: null,         // "llm" or "mock" (where the steps came from)
+  model: null,          // which Gemini model read the photo
+  warning: null,        // extraction warning (sample / mock used)
+  sampleName: null,
+  photoUrl: null,
+  sessionId: null,
+  validation: null,     // result of /api/check
+  tutor: null,          // tutor view from the server
+  error: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+// Words shown for each status / error type.
+const STATUS = {
+  valid:       { label: "Correct",         row: "border-l-emerald-500",                                      badge: "bg-emerald-500/15 text-emerald-300" },
+  first_error: { label: "First error",     row: "border-l-red-500 bg-red-500/10 ring-1 ring-red-500/70",       badge: "bg-red-500 text-white" },
+  carried:     { label: "Carried forward", row: "border-l-amber-400",                                        badge: "bg-amber-400/15 text-amber-300" },
+  new_error:   { label: "Another error",   row: "border-l-red-400",                                          badge: "bg-red-400/15 text-red-300" },
+  unclear:     { label: "Unclear",         row: "border-l-slate-500",                                        badge: "bg-slate-500/20 text-slate-300" },
+};
+const FINAL = {
+  correct:      ["Final answer: correct", "bg-emerald-500/15 text-emerald-300"],
+  incorrect:    ["Final answer: incorrect", "bg-red-500/15 text-red-300"],
+  not_finished: ["Not finished yet", "bg-amber-400/15 text-amber-300"],
+  unclear:      ["Could not read", "bg-slate-500/20 text-slate-300"],
+};
+const ERRORS = {
+  sign_error:          ["Sign error", "One sign changed when it should not have."],
+  arithmetic_error:    ["Arithmetic slip", "One number changed by mistake."],
+  zero_product_misuse: ["Zero-product rule used wrongly", "Factors can only be split into separate equations when their product equals 0."],
+  unknown:             ["Not yet classified", "The broken step is certain, but it does not match a pattern we can name yet."],
+};
+const SAMPLE_NAMES = { correct: "Correct working", sign_error: "Sign error", zero_product: "Zero-product mistake" };
+
+// =====================================================================
+// Small helpers
+// =====================================================================
+
+// SymPy style "x**2 - 5*x" -> school style "x^2 - 5x"
+function tidy(s) { return (s || "").replace(/\*\*/g, "^").replace(/\*/g, ""); }
+
+// School notation -> LaTeX for KaTeX previews
+function toLatex(s) {
+  return tidy(s)
+    .replace(/sqrt\(([^()]*)\)/g, "\\sqrt{$1}")
+    .replace(/\^\(([^()]*)\)/g, "^{$1}")
+    .replace(/\^(-?\d+)/g, "^{$1}")
+    .replace(/\bor\b/g, "\\;\\text{or}\\;");
+}
+
+function renderLatex(el, latex) {
+  el.textContent = latex;  // fallback if KaTeX did not load
+  if (window.katex) katex.render(latex, el, { throwOnError: false });
+}
+
+// Text that may contain $maths$: set it safely as text, then let KaTeX render the $...$ parts.
+function setMathText(el, text) {
+  el.textContent = text;
+  if (window.renderMathInElement) {
+    renderMathInElement(el, { delimiters: [{ left: "$", right: "$", display: false }], throwOnError: false });
+  }
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+async function api(path, options = {}) {
+  let res;
+  try {
+    res = await fetch(path, options);
+  } catch {
+    throw new Error("Could not reach the server. Is it still running?");
+  }
+  let data = null;
+  try { data = await res.json(); } catch { /* not JSON */ }
+  if (!res.ok) {
+    const detail = data && data.detail;
+    throw new Error(typeof detail === "string" ? detail : `The server had a problem (${res.status}). Please try again.`);
+  }
+  return data;
+}
+
+function postJson(path, body) {
+  return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+// Show the loading overlay while `work` runs; show a friendly error if it fails.
+async function withLoading(text, work) {
+  $("loadingText").textContent = text;
+  $("loading").classList.replace("hidden", "flex");
+  app.error = null;
+  try {
+    await work();
+  } catch (err) {
+    app.error = err.message;
+  } finally {
+    $("loading").classList.replace("flex", "hidden");
+    renderBanners();
+  }
+}
+
+// =====================================================================
+// Rendering
+// =====================================================================
+
+function renderBanners() {
+  const box = $("banners");
+  box.replaceChildren();
+  const add = (kind, text, dismiss) => {
+    const styles = {
+      info: "border-amber-400/40 bg-amber-400/10 text-amber-200",
+      error: "border-red-500/50 bg-red-500/10 text-red-200",
+    };
+    const b = el("div", `flex items-start gap-3 rounded-lg border px-3 py-2 text-sm ${styles[kind]}`);
+    b.append(el("span", "flex-1", text));
+    if (dismiss) {
+      const x = el("button", "text-xs underline opacity-80 hover:opacity-100", "Dismiss");
+      x.type = "button";
+      x.onclick = dismiss;
+      b.append(x);
+    }
+    box.append(b);
+  };
+
+  if (app.error) add("error", app.error, () => { app.error = null; renderBanners(); });
+  if (app.warning) add("info", app.warning);
+  if (app.tutor) {
+    const templated = app.tutor.messages.filter((m) => m.level !== null && m.source === "template").length;
+    if (templated) {
+      add("info", app.status && app.status.mock
+        ? "Offline demo mode: hints come from built-in templates, not from Gemini."
+        : `Gemini was not available (busy or too slow), so ${templated} hint${templated > 1 ? "s" : ""} came from built-in templates.`);
+    }
+  }
+}
+
+function renderLanguage() {
+  document.querySelectorAll(".lang-btn").forEach((b) => {
+    const on = b.dataset.lang === app.language;
+    b.setAttribute("aria-pressed", on);
+    b.className = `lang-btn px-3 py-1.5 ${on ? "bg-blue-600 text-white" : "text-slate-300 hover:bg-navy-800"}`;
+  });
+}
+
+function renderPhoto() {
+  const box = $("photoBox");
+  box.replaceChildren();
+  if (app.photoUrl) {
+    const img = el("img", "w-full rounded-lg border border-navy-700");
+    img.src = app.photoUrl;
+    img.alt = "Your uploaded working";
+    box.append(img);
+  } else if (app.sampleName) {
+    const note = el("div", "rounded-lg border border-navy-700 bg-navy-950/60 p-4 text-sm text-slate-300");
+    note.append(el("div", "font-medium text-white", `Saved example: ${SAMPLE_NAMES[app.sampleName] || app.sampleName}`));
+    note.append(el("div", "mt-1 text-xs text-slate-400", "No photo for saved examples. Its steps are listed under Your working."));
+    box.append(note);
+  }
+  $("readBy").textContent = app.source === "llm" ? `Read by ${app.model}` : app.source === "mock" ? "Steps from a saved example" : "";
+}
+
+// Build the list of step rows (inputs keep their focus because this only runs on load/add/remove/check).
+function renderSteps() {
+  const hasSteps = app.steps.length > 0 || app.source;
+  $("emptySteps").classList.toggle("hidden", hasSteps);
+  $("stepsArea").classList.toggle("hidden", !hasSteps);
+
+  $("questionInput").value = app.question;
+  renderLatex($("questionPreview"), toLatex(app.question));
+
+  const list = $("stepsList");
+  list.replaceChildren();
+  app.steps.forEach((step, i) => {
+    const row = el("div", "step rounded-lg border border-navy-700 border-l-4 bg-navy-950/40 p-3");
+    row.dataset.index = i;
+
+    const top = el("div", "flex items-center gap-2");
+    top.append(el("span", "w-6 shrink-0 text-center text-xs font-semibold text-slate-400", String(i + 1)));
+    const input = el("input", "min-w-0 flex-1 rounded-md border border-navy-700 bg-navy-950 px-2 py-1.5 font-mono text-sm");
+    input.value = step.text;
+    input.spellcheck = false;
+    input.setAttribute("aria-label", `Step ${i + 1}`);
+    input.addEventListener("input", () => onStepEdited(i, input.value));
+    top.append(input);
+    top.append(el("span", "badge hidden shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold"));
+    const remove = el("button", "shrink-0 rounded px-1.5 text-slate-500 hover:text-red-300", "Remove");
+    remove.type = "button";
+    remove.classList.add("text-xs");
+    remove.onclick = () => { app.steps.splice(i, 1); resetResults(); renderSteps(); };
+    top.append(remove);
+    row.append(top);
+
+    const preview = el("div", "preview mt-1 min-h-[1.5rem] pl-8 text-slate-300");
+    renderLatex(preview, toLatex(step.text));
+    row.append(preview);
+
+    if (step.raw && tidy(step.raw) !== step.text) {
+      row.append(el("div", "pl-8 text-xs text-slate-500", `Read from photo as: ${step.raw}`));
+    }
+
+    const confirm = el("div", "confirm hidden mt-2 flex items-center justify-between gap-2 rounded-md bg-slate-500/15 px-2 py-1.5 pl-8 text-xs text-slate-300");
+    confirm.append(el("span", "", `Please confirm this step (read with ${Math.round(step.confidence * 100)}% confidence). Edit it if needed.`));
+    const ok = el("button", "rounded bg-slate-200 px-2 py-0.5 font-semibold text-navy-950 hover:bg-white", "Confirm");
+    ok.type = "button";
+    ok.onclick = () => { step.confirmed = true; updateRows(); };
+    confirm.append(ok);
+    row.append(confirm);
+
+    row.append(el("div", "note mt-1 pl-8 text-xs"));
+    list.append(row);
+  });
+  updateRows();
+}
+
+// Update colours, badges, notes and confirm boxes without rebuilding the inputs.
+function updateRows() {
+  const results = app.validation ? app.validation.steps : null;
+  document.querySelectorAll("#stepsList .step").forEach((row) => {
+    const i = Number(row.dataset.index);
+    const step = app.steps[i];
+    const result = results && results[i];
+    const style = result ? STATUS[result.status] : null;
+    const pending = step.needsConfirm && !step.confirmed;
+
+    row.className = "step rounded-lg border border-navy-700 border-l-4 p-3 " +
+      (style ? style.row : pending ? "border-l-slate-500 bg-slate-500/10 opacity-80" : "border-l-navy-600 bg-navy-950/40");
+
+    const badge = row.querySelector(".badge");
+    badge.classList.toggle("hidden", !style);
+    if (style) badge.className = `badge shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold ${style.badge}`;
+    badge.textContent = style ? style.label : "";
+
+    row.querySelector(".confirm").classList.toggle("hidden", !pending);
+    row.querySelector(".confirm").classList.toggle("flex", pending);
+
+    const note = row.querySelector(".note");
+    note.textContent = result ? result.note : "";
+    note.className = `note mt-1 pl-8 text-xs ${result && result.status.includes("error") ? "text-red-300" : "text-slate-400"}`;
+  });
+
+  // Final answer pill
+  const pill = $("finalPill");
+  pill.replaceChildren();
+  if (app.validation) {
+    const [text, cls] = FINAL[app.validation.final_answer];
+    pill.append(el("span", `rounded-full px-2.5 py-1 text-xs font-semibold ${cls}`, text));
+  }
+
+  // Check button: only when every unsure step is confirmed
+  const waiting = app.steps.filter((s) => s.needsConfirm && !s.confirmed).length;
+  $("checkBtn").disabled = waiting > 0 || app.steps.length === 0;
+  $("checkHelp").textContent = waiting ? `Confirm ${waiting} grey step${waiting > 1 ? "s" : ""} first.` : app.validation ? "Edit any line and check again." : "";
+}
+
+function card(title, extraTag) {
+  const c = el("div", "card p-4");
+  const head = el("div", "mb-2 flex items-center justify-between gap-2");
+  head.append(el("h2", "label", title));
+  if (extraTag) head.append(extraTag);
+  c.append(head);
+  return c;
+}
+
+function tag(text, cls) { return el("span", `rounded-full px-2 py-0.5 text-[11px] font-semibold ${cls}`, text); }
+
+function renderAnalysis() {
+  const box = $("analysis");
+  box.replaceChildren();
+  const show = Boolean(app.validation && app.tutor);
+  $("analysisEmpty").classList.toggle("hidden", show);
+  box.classList.toggle("hidden", !show);
+  if (!show) return;
+
+  const v = app.validation, t = app.tutor;
+
+  // --- Diagnosis ---
+  const diag = card("Diagnosis", tag("Checked by SymPy", "bg-blue-500/15 text-blue-300"));
+  if (v.first_error_step) {
+    const [name, about] = ERRORS[t.error_type] || ERRORS.unknown;
+    diag.append(el("div", "text-xl font-semibold text-white", name));
+    diag.append(el("div", "mt-1 text-sm text-slate-300", about));
+    diag.append(el("div", "mt-2 text-sm text-red-300", `First broken step: step ${v.first_error_step}`));
+  } else {
+    diag.append(el("div", "text-xl font-semibold text-white",
+      v.final_answer === "correct" ? "No mistakes found" : "No mistakes so far"));
+  }
+  box.append(diag);
+
+  // --- Suspected misconception (only an AI guess, so it is labelled) ---
+  if (t.misconception) {
+    const m = card("Suspected misconception", tag("Hypothesis", "border border-amber-400/50 text-amber-300"));
+    setMathText(m.appendChild(el("p", "msg text-sm text-slate-200")), t.misconception.text);
+    m.append(el("p", "mt-2 text-xs text-slate-400", "A guess by the AI to help explain the mistake. It is not verified."));
+    box.append(m);
+  }
+
+  // --- Counterexample Lab ---
+  if (v.first_error_step) {
+    const lab = card("Counterexample Lab", tag("Computed by SymPy", "bg-blue-500/15 text-blue-300"));
+    const cx = t.counterexample;
+    if (cx) {
+      setMathText(lab.appendChild(el("p", "msg text-sm text-slate-200")), cx.message);
+      const table = el("table", "mt-3 w-full text-sm");
+      const head = el("tr", "text-left text-xs text-slate-400");
+      head.append(el("th", "pb-1 font-medium", "Expression"), el("th", "pb-1 text-right font-medium", `Value at x = ${cx.x}`));
+      table.append(head);
+      cx.rows.forEach((r) => {
+        const tr = el("tr", "border-t border-navy-700");
+        const expr = el("td", "py-2");
+        renderLatex(expr, toLatex(r.text));  // the student's own writing, not SymPy's reordering
+        tr.append(expr, el("td", "py-2 text-right font-mono text-white", r.value));
+        table.append(tr);
+      });
+      lab.append(table);
+    } else {
+      lab.append(el("p", "text-sm text-slate-400", "No small whole number shows this mistake clearly, so there is no experiment for this one."));
+    }
+    box.append(lab);
+  }
+
+  // --- Tutor ---
+  box.append(renderTutor());
+}
+
+function renderTutor() {
+  const t = app.tutor;
+  const c = card("Guided fix");
+
+  // Hint level indicator 0-4
+  if (app.validation.first_error_step || t.phase === "fix") {
+    const meter = el("div", "mb-3");
+    const bars = el("div", "flex gap-1");
+    for (let lvl = 0; lvl <= 4; lvl++) {
+      const on = lvl <= t.level;
+      bars.append(el("div", `h-1.5 flex-1 rounded-full ${on ? (lvl === t.level ? "bg-blue-400" : "bg-blue-600/70") : "bg-navy-700"}`));
+    }
+    meter.append(bars);
+    meter.append(el("div", "mt-1.5 text-xs text-slate-300", `Hint level ${t.level} of 4: ${t.level_name}`));
+    c.append(meter);
+  }
+
+  // Conversation, shown as a log (not chat bubbles)
+  const log = el("div", "max-h-[26rem] space-y-3 overflow-y-auto pr-1");
+  log.setAttribute("aria-live", "polite");
+  t.messages.forEach((m) => {
+    if (m.role === "student") {
+      const item = el("div", "border-l-2 border-slate-600 pl-3");
+      item.append(el("div", "text-[11px] uppercase tracking-wide text-slate-500", "You"));
+      item.append(el("div", "font-mono text-sm text-slate-200", m.text));
+      log.append(item);
+      return;
+    }
+    const isHint = m.level !== null;
+    const item = el("div", `border-l-2 pl-3 ${isHint ? "border-blue-500" : "border-emerald-500/70"}`);
+    const meta = el("div", "flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-wide text-slate-400");
+    meta.append(el("span", "", isHint ? `Hint, level ${m.level}` : "Check"));
+    if (isHint) {
+      meta.append(m.source === "llm"
+        ? tag(`Gemini${m.model ? " (" + m.model + ")" : ""}`, "normal-case bg-blue-500/15 text-blue-300")
+        : tag("Template", "normal-case bg-amber-400/15 text-amber-300"));
+    } else {
+      meta.append(tag("SymPy", "normal-case bg-emerald-500/15 text-emerald-300"));
+    }
+    item.append(meta);
+    setMathText(item.appendChild(el("div", "msg mt-0.5 text-sm text-slate-100")), m.text);
+    log.append(item);
+  });
+  c.append(log);
+  requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
+
+  // Input box, or the solved state
+  if (t.phase === "done") {
+    c.append(el("div", "mt-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200",
+      "Solved. Your final answer was verified by SymPy."));
+  } else {
+    const form = el("form", "mt-4 flex gap-2");
+    const input = el("input", "min-w-0 flex-1 rounded-md border border-navy-700 bg-navy-950 px-3 py-2 font-mono text-sm");
+    input.placeholder = t.phase === "fix" ? "Type your corrected step, or a number to answer" : "Type your next step";
+    input.setAttribute("aria-label", "Your answer");
+    input.spellcheck = false;
+    const send = el("button", "rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500", "Submit");
+    send.type = "submit";
+    form.append(input, send);
+    form.onsubmit = (e) => { e.preventDefault(); sendReply(input.value); };
+    c.append(form);
+  }
+  return c;
+}
+
+function renderAll() {
+  renderLanguage();
+  renderBanners();
+  renderPhoto();
+  renderSteps();
+  renderAnalysis();
+}
+
+// =====================================================================
+// Actions
+// =====================================================================
+
+function resetResults() {
+  app.validation = null;
+  app.tutor = null;
+  app.sessionId = null;
+}
+
+function onStepEdited(i, value) {
+  const step = app.steps[i];
+  step.text = value;
+  step.confirmed = true;   // editing a line counts as confirming it
+  renderLatex(document.querySelectorAll("#stepsList .preview")[i], toLatex(value));
+  if (app.validation) { resetResults(); renderAnalysis(); renderBanners(); }
+  updateRows();
+}
+
+function loadExtraction(data) {
+  resetResults();
+  app.question = tidy(data.question_sympy || "");
+  app.steps = data.steps.map((s) => ({
+    text: tidy(s.sympy), raw: s.raw, confidence: s.confidence, needsConfirm: s.needs_confirm, confirmed: false,
+  }));
+  app.source = data.source;
+  app.model = data.model;
+  app.warning = data.warning;
+  if (!app.steps.length) app.steps.push({ text: "", raw: "", confidence: 0, needsConfirm: false, confirmed: true });
+  renderAll();
+}
+
+async function uploadPhoto(file) {
+  if (!file) return;
+  if (app.photoUrl) URL.revokeObjectURL(app.photoUrl);
+  app.photoUrl = URL.createObjectURL(file);
+  app.sampleName = null;
+  $("sampleSelect").value = "";
+  renderPhoto();
+  const form = new FormData();
+  form.append("photo", file);
+  await withLoading("Reading your handwriting...", async () => {
+    loadExtraction(await api("/api/extract", { method: "POST", body: form }));
+  });
+}
+
+async function loadSample(name) {
+  if (app.photoUrl) URL.revokeObjectURL(app.photoUrl);
+  app.photoUrl = null;
+  app.sampleName = name;
+  const form = new FormData();
+  form.append("sample", name);
+  await withLoading("Loading the example...", async () => {
+    loadExtraction(await api("/api/extract", { method: "POST", body: form }));
+  });
+}
+
+async function checkWorking() {
+  app.question = $("questionInput").value.trim();
+  const steps = app.steps.map((s) => s.text.trim());
+  const empty = steps.findIndex((s) => !s);
+  if (empty >= 0) {
+    app.error = `Step ${empty + 1} is empty. Fill it in or remove it.`;
+    renderBanners();
+    return;
+  }
+  await withLoading("Checking each step with SymPy...", async () => {
+    const data = await postJson("/api/check", { question: app.question, steps, language: app.language });
+    app.sessionId = data.session_id;
+    app.validation = data.validation;
+    app.tutor = data.tutor;
+    updateRows();
+    renderAnalysis();
+  });
+}
+
+async function sendReply(text) {
+  if (!text.trim()) { app.error = "Please type your step or answer first."; renderBanners(); return; }
+  await withLoading("Checking your answer...", async () => {
+    app.tutor = await postJson("/api/reply", { session_id: app.sessionId, text });
+    renderAnalysis();
+  });
+}
+
+async function setLanguage(lang) {
+  app.language = lang;
+  renderLanguage();
+  if (!app.sessionId) return;
+  await withLoading("Switching language...", async () => {
+    app.tutor = await postJson("/api/language", { session_id: app.sessionId, language: lang });
+    renderAnalysis();
+  });
+}
+
+// =====================================================================
+// Start-up
+// =====================================================================
+
+window.addEventListener("DOMContentLoaded", async () => {
+  $("photoInput").addEventListener("change", (e) => uploadPhoto(e.target.files[0]));
+  $("sampleSelect").addEventListener("change", (e) => loadSample(e.target.value));
+  $("checkBtn").addEventListener("click", checkWorking);
+  $("questionInput").addEventListener("input", (e) => {
+    app.question = e.target.value;
+    renderLatex($("questionPreview"), toLatex(e.target.value));
+    if (app.validation) { resetResults(); renderAnalysis(); renderBanners(); updateRows(); }
+  });
+  $("addStep").addEventListener("click", () => {
+    app.steps.push({ text: "", raw: "", confidence: 1, needsConfirm: false, confirmed: true });
+    resetResults();
+    renderSteps();
+    renderAnalysis();
+  });
+  document.querySelectorAll(".lang-btn").forEach((b) => b.addEventListener("click", () => setLanguage(b.dataset.lang)));
+
+  // Drag and drop a photo onto the upload box
+  const zone = $("dropZone");
+  zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("border-blue-500"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("border-blue-500"));
+  zone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    zone.classList.remove("border-blue-500");
+    uploadPhoto(e.dataTransfer.files[0]);
+  });
+
+  renderAll();
+  try {
+    app.status = await api("/api/status");
+    $("modePill").textContent = app.status.mock ? "Offline demo (MOCK=1)" : "Live Gemini";
+    $("modePill").className = `rounded-full border px-2.5 py-1 text-xs ${app.status.mock
+      ? "border-amber-400/50 text-amber-300" : "border-emerald-500/50 text-emerald-300"}`;
+    app.status.samples.forEach((name) => {
+      const opt = el("option", "", SAMPLE_NAMES[name] || name);
+      opt.value = name;
+      $("sampleSelect").append(opt);
+    });
+  } catch (err) {
+    app.error = err.message;
+    renderBanners();
+  }
+});
+</script>
+</body>
+</html>

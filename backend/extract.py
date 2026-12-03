@@ -161,13 +161,15 @@ def extract(image_bytes=None, mime_type="image/jpeg", sample=DEFAULT_SAMPLE):
     given, or when the LLM fails. Raises ValueError only for a bad upload
     (wrong file type, too big) or a bad sample name.
     """
+    if image_bytes is not None:
+        check_image(image_bytes, mime_type)  # a bad file is always reported, even in mock mode
+
     if is_mock() or image_bytes is None:
         result = load_sample(sample)
         result.update(source="mock", model=None,
                       warning=f"Demo mode: showing the saved example '{sample}'.")
         return result
 
-    check_image(image_bytes, mime_type)
     try:
         result = _extract_with_llm(image_bytes, mime_type)
         result.update(source="llm", warning=None)

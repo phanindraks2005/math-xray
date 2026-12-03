@@ -4,6 +4,9 @@
 # Personal test photos of student work: keep them local
 photos/
 
+# Local editor / assistant settings
+.claude/
+
 # Python
 __pycache__/
 *.pyc

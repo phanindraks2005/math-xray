@@ -20,6 +20,7 @@ step. If it does, we ask the LLM once more, then use a safe fixed template.
 With MOCK=1 (or if Gemini fails) the templates are used, so the tutor works offline.
 """
 
+import logging
 import re
 
 from sympy import FiniteSet, Integer, Symbol, expand, simplify, sympify
@@ -28,6 +29,8 @@ from backend.counterexample import find_counterexample, show
 from backend.llm import LLMError, ask_llm
 from backend.validate import (UNICODE, classify_error, equivalent, is_solved_form,
                               parse_step, pick_variable, solution_set)
+
+log = logging.getLogger("math_xray.tutor")
 
 MAX_LEVEL = 4
 LEVEL_NAMES = ["Nudge", "Concept", "Check with a number", "Worked example", "Guided explanation"]
@@ -105,9 +108,16 @@ def _phrase(state, key, **values):
     return PHRASES[key][state["language"]].format(**values)
 
 
-def _say(state, text, role="tutor", level=None, source=None):
-    """Add a message to the conversation."""
-    state["messages"].append({"role": role, "text": text, "level": level, "source": source})
+def _say(state, text, role="tutor", level=None, source="template", model=None):
+    """
+    Add a message to the conversation.
+    level:  hint level 0-4 for hints, None for other messages (praise, checks).
+    source: "llm" if Gemini wrote it (model = which one), "template" if it is a
+            fixed sentence from this file. Student messages have source None.
+    """
+    if role == "student":
+        source = None
+    state["messages"].append({"role": role, "text": text, "level": level, "source": source, "model": model})
 
 
 # ---------------------------------------------------------------------------
@@ -316,18 +326,20 @@ def _hint_prompt(state, level):
 
 def _write_hint(state, level):
     """Ask the LLM for a hint that passes the leak guard (2 tries), else use the template.
-    Returns (text, source) where source is the model name or 'template'."""
+    Returns (text, source, model): source is "llm" or "template"."""
     prompt = _hint_prompt(state, level)
     for attempt in (1, 2):
         try:
-            text, model = ask_llm(prompt)
-        except LLMError:
-            break  # mock mode or Gemini down: use the template
+            text, model = ask_llm(prompt, for_hint=True)
+        except LLMError as e:
+            log.warning("Level %d hint from template: %s", level, e)
+            break  # mock mode, Gemini busy or too slow: use the template
         reason = find_leak(text, state)
         if reason is None:
-            return text.strip(), model
+            return text.strip(), "llm", model
+        log.warning("Leak guard rejected a level %d hint (it %s).", level, reason)
         prompt += f"\n\nYour last hint was rejected because it {reason}. Write a new hint that does not."
-    return template_hint(state, level), "template"
+    return template_hint(state, level), "template", None
 
 
 def suspect_misconception(state):
@@ -340,7 +352,7 @@ def suspect_misconception(state):
         f"Language: {'English' if state['language'] == 'en' else 'Hinglish (Hindi in Roman script)'}."
     )
     try:
-        text, _model = ask_llm(prompt)
+        text, _model = ask_llm(prompt, for_hint=True)
     except LLMError:
         return None
     text = text.strip()
@@ -351,10 +363,10 @@ def _give_hint(state):
     """Write the hint for the current level and add it to the conversation."""
     level = state["level"]
     state["diagnostic"] = _make_diagnostic(state) if level == 2 else None
-    text, source = _write_hint(state, level)
+    text, source, model = _write_hint(state, level)
     if state["diagnostic"]:
         text += " " + state["diagnostic"]["question"]  # exact, checkable question added by code
-    _say(state, text, level=level, source=source)
+    _say(state, text, level=level, source=source, model=model)
 
 
 def _set_mistake(state, before_text, wrong_text, label, error_type=None, keep_known_type=False):
