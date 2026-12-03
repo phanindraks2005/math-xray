@@ -48,6 +48,18 @@ equations (factorising, the quadratic formula, and completing the square with le
   The **Misconceptions** view shows each one with its status, confidence and
   clickable evidence (date, step and the wrong line). It is worked out again from the
   saved history every time, so the history is the single source of truth.
+- **Knowledge graph (concept map):** a small hand-written file,
+  [`backend/concepts.json`](backend/concepts.json), with 12 Class 10 concepts across
+  chapters (negative numbers → identities → factorisation → quadratic equations →
+  quadratic formula → discriminant; fractions → AP formulas; negative numbers → trig
+  expressions; ...). The **Concept map** view draws it as a plain SVG, each box coloured
+  by the student's status (not seen / OK / at risk / misconception, also written in words).
+- **Future-mistake predictor:** for each suspected or confirmed misconception, the
+  concepts one arrow away are predicted to be at risk, with the original
+  misconception, its evidence, and a lower confidence (60% of the misconception's).
+  Every prediction is labelled **"Hypothesis, not a result"**. Quadratic-related
+  concepts come with a short check question that SymPy marks; other chapters honestly
+  say "diagnostic coming soon".
 
 ---
 
@@ -187,9 +199,12 @@ Read one photo from the command line (this **does** call Gemini, unless it is ca
 ```
 backend/
   main.py            FastAPI routes: /api/extract, /api/check, /api/reply, /api/language, /api/status,
-                     /api/students, /api/students/{id}/history, /api/students/{id}/misconceptions
+                     /api/students, /api/students/{id}/history, /api/students/{id}/misconceptions,
+                     /api/concept-map, /api/diagnostic
   db.py              student profiles and history (SQLite, Python's built-in sqlite3)
   misconceptions.py  misconception tracker: status rules, confidence, evidence
+  concepts.json      the concept map: concepts, edges, check questions (edit freely)
+  predictor.py       concept map colours, predictions, checking check-question answers
   llm.py             the only file that talks to Gemini (model rotation, retries, timeouts)
   extract.py         photo -> steps (prompt, JSON check, retry, cache, samples)
   validate.py        THE CORE: parse each line and check it with SymPy
@@ -218,10 +233,8 @@ use, not committed). Live tutoring sessions are kept in memory.
 
 ## Roadmap
 
-- **Misconception predictor across chapters:** use the tracked misconceptions (built:
-  see Features) to warn before the same mistakes happen in new chapters.
-- **Knowledge graph:** link each mistake to the concept underneath it (signs →
-  factorising → quadratic formula), so a hint can go back to the real gap.
+- **Check questions for more chapters** in the concept map (AP, trigonometry), so
+  predictions there can be tested too.
 - **Spaced-repetition recall:** bring back a similar question a few days after a
   mistake to check that the fix stuck.
 - **More chapters:** linear equations, polynomials, arithmetic progressions,

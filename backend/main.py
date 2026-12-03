@@ -21,7 +21,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from backend import db, misconceptions
+from backend import db, misconceptions, predictor
 from backend import extract as ex
 from backend.llm import available_models, is_mock, model_list
 from backend.tutor import LEVEL_NAMES, respond, set_language, start_tutoring
@@ -213,6 +213,38 @@ def student_misconceptions(student_id: int):
     if db.get_student(student_id) is None:
         raise HTTPException(404, "That student was not found.")
     return misconceptions.refresh(student_id)
+
+
+@app.get("/api/concept-map")
+def concept_map(student_id: Optional[int] = None):
+    """The concept map, coloured for a student (or all 'not seen' for a guest), with predictions."""
+    graph = predictor.load_graph()
+    found, has_attempts = [], False
+    if student_id is not None:
+        if db.get_student(student_id) is None:
+            raise HTTPException(404, "That student was not found.")
+        found = misconceptions.refresh(student_id)
+        has_attempts = bool(db.history(student_id))
+    predictions = predictor.predict(graph, found)
+    statuses = predictor.concept_statuses(graph, found, predictions, has_attempts)
+    nodes = [{key: c[key] for key in ("id", "name", "chapter", "x", "y")} | {"status": statuses[c["id"]]}
+             for c in graph["concepts"]]  # no answers in here
+    return {"nodes": nodes, "edges": graph["edges"], "predictions": predictions}
+
+
+class DiagnosticRequest(BaseModel):
+    concept: str
+    answer: str
+
+
+@app.post("/api/diagnostic")
+def diagnostic(req: DiagnosticRequest):
+    """Check the answer to a concept's check question (the answer itself is never sent out)."""
+    try:
+        right = predictor.check_answer(predictor.load_graph(), req.concept, req.answer)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"correct": right}
 
 
 @app.exception_handler(Exception)

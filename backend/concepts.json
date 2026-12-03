@@ -1,0 +1,54 @@
+{
+  "_about": "Class 10 concept map. Edit freely. 'x'/'y' place each box on a 1000 x 440 drawing. An edge [A, B] means: B builds on A, so a problem with A may show up in B. 'diagnostic' is a check question (SymPy checks the answer); null means 'diagnostic coming soon'.",
+
+  "concepts": [
+    {"id": "negative_numbers",    "name": "Negative numbers",     "chapter": "Basics",            "x": 90,  "y": 70,  "diagnostic": null},
+    {"id": "fractions",           "name": "Fractions",            "chapter": "Basics",            "x": 90,  "y": 220, "diagnostic": null},
+    {"id": "arithmetic",          "name": "Arithmetic",           "chapter": "Basics",            "x": 90,  "y": 370, "diagnostic": null},
+
+    {"id": "identities",          "name": "Algebraic identities", "chapter": "Ch 2 Polynomials",  "x": 290, "y": 50,
+     "diagnostic": {"question": "Expand (x - 3)^2.", "answer": "x^2 - 6x + 9"}},
+    {"id": "coefficients",        "name": "Reading a, b, c",      "chapter": "Ch 4 Quadratics",   "x": 290, "y": 160,
+     "diagnostic": {"question": "In 3x^2 - 5 + 2x = 0, what is b?", "answer": "2"}},
+    {"id": "zero_product",        "name": "Zero-product rule",    "chapter": "Ch 4 Quadratics",   "x": 290, "y": 270,
+     "diagnostic": {"question": "If (x - 2)(x + 5) = 0, what can x be?", "answer": "x = 2 or x = -5"}},
+
+    {"id": "factorisation",       "name": "Factorisation",        "chapter": "Ch 2 Polynomials",  "x": 490, "y": 50,
+     "diagnostic": {"question": "Factorise x^2 - 7x + 12.", "answer": "(x - 3)(x - 4)", "must_be": "product"}},
+    {"id": "quadratic_equations", "name": "Quadratic equations",  "chapter": "Ch 4 Quadratics",   "x": 490, "y": 200,
+     "diagnostic": {"question": "Solve x^2 - 9 = 0.", "answer": "x = 3 or x = -3"}},
+
+    {"id": "quadratic_formula",   "name": "Quadratic formula",    "chapter": "Ch 4 Quadratics",   "x": 690, "y": 160,
+     "diagnostic": {"question": "Use the formula: what is the larger solution of x^2 - 6x + 5 = 0?", "answer": "5"}},
+    {"id": "ap_formulas",         "name": "AP formulas",          "chapter": "Ch 5 AP",           "x": 690, "y": 330, "diagnostic": null},
+
+    {"id": "discriminant",        "name": "Discriminant",         "chapter": "Ch 4 Quadratics",   "x": 890, "y": 160,
+     "diagnostic": {"question": "Work out b^2 - 4ac for 2x^2 + 3x - 2 = 0.", "answer": "25"}},
+    {"id": "trig_expressions",    "name": "Trig expressions",     "chapter": "Ch 8 Trigonometry", "x": 890, "y": 330, "diagnostic": null}
+  ],
+
+  "edges": [
+    ["negative_numbers", "identities"],
+    ["negative_numbers", "coefficients"],
+    ["negative_numbers", "trig_expressions"],
+    ["fractions", "quadratic_formula"],
+    ["fractions", "ap_formulas"],
+    ["arithmetic", "discriminant"],
+    ["arithmetic", "ap_formulas"],
+    ["identities", "factorisation"],
+    ["factorisation", "quadratic_equations"],
+    ["zero_product", "quadratic_equations"],
+    ["coefficients", "quadratic_formula"],
+    ["quadratic_equations", "quadratic_formula"],
+    ["quadratic_formula", "discriminant"]
+  ],
+
+  "misconception_concepts": {
+    "sign_error": "negative_numbers",
+    "zero_product_misuse": "zero_product",
+    "arithmetic_error": "arithmetic",
+    "coefficient_error": "coefficients",
+    "discriminant_error": "discriminant",
+    "formula_error": "quadratic_formula"
+  }
+}

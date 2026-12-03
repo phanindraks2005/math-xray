@@ -111,6 +111,9 @@
       <button type="button" data-view="mind" class="view-btn">
         <svg data-icon="target" class="h-4 w-4"></svg>Misconceptions
       </button>
+      <button type="button" data-view="map" class="view-btn">
+        <svg data-icon="graph" class="h-4 w-4"></svg>Concept map
+      </button>
     </nav>
   </header>
 
@@ -148,6 +151,27 @@
       </div>
       <p class="mb-5 text-sm text-slate-400">Built only from evidence: one mistake is never enough to label a student.</p>
       <div id="mindBody" class="grid gap-4 md:grid-cols-2"></div>
+    </div>
+  </section>
+
+  <!-- ===================== Concept map view ===================== -->
+  <section id="mapView" class="mx-auto hidden max-w-[1400px] space-y-4 px-4 py-4" aria-labelledby="mapTitle">
+    <div class="card p-5">
+      <div class="mb-1 flex items-center justify-between">
+        <h2 id="mapTitle" class="label">Concept map</h2>
+        <span id="mapWho" class="text-sm text-slate-300"></span>
+      </div>
+      <p class="mb-3 text-sm text-slate-400">An arrow from A to B means B builds on A, so trouble with A can show up in B.</p>
+      <div id="mapLegend" class="mb-3 flex flex-wrap gap-2"></div>
+      <div class="overflow-x-auto"><div id="mapDrawing" class="min-w-[720px]"></div></div>
+    </div>
+    <div class="card p-5">
+      <div class="mb-1 flex items-center gap-2">
+        <h2 class="label">Predictions</h2>
+        <span class="rounded-full border border-amber-400/50 px-2 py-0.5 text-xs font-semibold text-amber-300">Hypothesis, not a result</span>
+      </div>
+      <p class="mb-4 text-sm text-slate-400">Where a suspected or confirmed misconception may show up next. A short check question tells you if it really does.</p>
+      <div id="mapPredictions" class="grid gap-4 md:grid-cols-2"></div>
     </div>
   </section>
 
@@ -276,6 +300,7 @@ const ICONS = {
   target: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2",
   scan: "M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10",
   plus: "M12 5v14M5 12h14",
+  graph: "M4 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M8 11l8-4M8 13l8 4",
   "user-plus": "M9 4.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7M3 20a6 6 0 0 1 12 0M19 8v6M16 11h6",
 };
 
@@ -902,6 +927,7 @@ function chooseStudent(id) {
   $("studentSelect").value = id === null ? "" : String(id);
   if (app.view === "history") renderHistory();
   if (app.view === "mind") renderMisconceptions();
+  if (app.view === "map") renderMap();
 }
 
 async function addStudent(name) {
@@ -914,7 +940,7 @@ async function addStudent(name) {
 }
 
 // Each view has a link (#history, #misconceptions) so it can be opened or shared directly.
-const VIEW_HASH = { work: "", history: "#history", mind: "#misconceptions" };
+const VIEW_HASH = { work: "", history: "#history", mind: "#misconceptions", map: "#concept-map" };
 
 function setView(view) {
   app.view = view;
@@ -925,12 +951,145 @@ function setView(view) {
       "whitespace-nowrap transition-colors duration-150 " +
       (on ? "border-primary-hover text-white" : "border-transparent text-slate-400 hover:text-slate-200");
   });
+  // On phones the tab strip scrolls sideways: make sure the current tab is in view
+  const current = document.querySelector('.view-btn[aria-current="page"]');
+  requestAnimationFrame(() => current.scrollIntoView({ block: "nearest", inline: "nearest" }));
   history.replaceState(null, "", VIEW_HASH[view] || location.pathname);
   $("workView").classList.toggle("hidden", view !== "work");
   $("historyView").classList.toggle("hidden", view !== "history");
   $("mindView").classList.toggle("hidden", view !== "mind");
+  $("mapView").classList.toggle("hidden", view !== "map");
   if (view === "history") renderHistory();
   if (view === "mind") renderMisconceptions();
+  if (view === "map") renderMap();
+}
+
+// =====================================================================
+// Concept map: plain SVG. One line per edge, then one box per concept.
+// =====================================================================
+const MAP_STATUS = {  // [label, box fill, box border, label colour]
+  not_seen:      ["Not seen", "#1E293B", "#475569", "#CBD5E1"],
+  ok:            ["OK", "#052E2B", "#10B981", "#6EE7B7"],
+  at_risk:       ["At risk", "#3B2405", "#F59E0B", "#FCD34D"],
+  misconception: ["Misconception", "#3F0F12", "#EF4444", "#FCA5A5"],
+};
+
+function svgEl(tagName, attributes, text) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tagName);
+  for (const [key, value] of Object.entries(attributes || {})) node.setAttribute(key, value);
+  if (text) node.textContent = text;
+  return node;
+}
+
+function drawMap(map) {
+  const svg = svgEl("svg", { viewBox: "0 0 1000 440", class: "w-full", role: "img",
+                             "aria-label": "Concept map of Class 10 topics, coloured by this student's status" });
+  // Arrow head used at the end of every line
+  const marker = svgEl("marker", { id: "arrow", viewBox: "0 0 10 10", refX: "10", refY: "5",
+                                   markerWidth: "7", markerHeight: "7", orient: "auto" });
+  marker.append(svgEl("path", { d: "M0 0L10 5L0 10z", fill: "#64748B" }));
+  const defs = svgEl("defs");
+  defs.append(marker);
+  svg.append(defs);
+
+  const byId = {};
+  map.nodes.forEach((n) => { byId[n.id] = n; });
+  // Lines first (from the right edge of A to the left edge of B), so the boxes sit on top
+  map.edges.forEach(([from, to]) => {
+    const a = byId[from], b = byId[to];
+    svg.append(svgEl("line", { x1: a.x + 80, y1: a.y, x2: b.x - 80, y2: b.y,
+                               stroke: "#475569", "stroke-width": "1.5", "marker-end": "url(#arrow)" }));
+  });
+  // Boxes: name, chapter, and the status in words (colour is never the only signal)
+  map.nodes.forEach((n) => {
+    const [label, fill, border, labelColour] = MAP_STATUS[n.status];
+    svg.append(svgEl("rect", { x: n.x - 80, y: n.y - 30, width: 160, height: 60, rx: 10,
+                               fill, stroke: border, "stroke-width": "1.5" }));
+    svg.append(svgEl("text", { x: n.x, y: n.y - 8, "text-anchor": "middle", fill: "#F8FAFC",
+                               "font-size": "14", "font-weight": "600" }, n.name));
+    svg.append(svgEl("text", { x: n.x, y: n.y + 9, "text-anchor": "middle", fill: "#94A3B8", "font-size": "11" }, n.chapter));
+    if (n.status !== "not_seen") {
+      svg.append(svgEl("text", { x: n.x, y: n.y + 24, "text-anchor": "middle", fill: labelColour,
+                                 "font-size": "11", "font-weight": "700" }, label));
+    }
+  });
+  return svg;
+}
+
+function predictionCard(p) {
+  const c = el("div", "rounded-lg border border-navy-700 bg-navy-950 p-4");
+  const head = el("div", "flex items-start justify-between gap-2");
+  head.append(el("div", "font-semibold text-white", p.concept_name), tag(p.chapter, "bg-navy-800 text-slate-300"));
+  c.append(head);
+  c.append(el("p", "mt-1 text-sm text-slate-300", `Because of: ${p.because_of} (${p.evidence}).`));
+
+  const track = el("div", "mt-3 h-1.5 w-full rounded-full bg-navy-700");
+  const fill = el("div", "h-1.5 rounded-full bg-amber-400");
+  fill.style.width = `${p.confidence}%`;
+  track.append(fill);
+  c.append(el("div", "mt-3 text-xs text-slate-400", `Prediction confidence: ${p.confidence}%`), track);
+
+  if (!p.question) {  // other chapters: be honest, no fake coverage
+    c.append(el("p", "mt-3 text-sm text-slate-400", "Diagnostic coming soon: the app does not check this chapter yet."));
+    return c;
+  }
+  const form = el("form", "mt-3");
+  form.append(el("p", "text-sm text-slate-200", `Check question: ${p.question}`));
+  const row = el("div", "mt-2 flex gap-2");
+  const input = el("input", "h-10 min-w-0 flex-1 rounded-lg border border-navy-700 bg-navy-900 px-3 font-mono text-sm");
+  input.setAttribute("aria-label", `Answer to: ${p.question}`);
+  input.spellcheck = false;
+  const button = el("button", "h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary-hover", "Check");
+  button.type = "submit";
+  row.append(input, button);
+  const result = el("p", "mt-2 text-sm");
+  result.setAttribute("aria-live", "polite");
+  form.append(row, result);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const r = await postJson("/api/diagnostic", { concept: p.concept, answer: input.value });
+      result.textContent = r.correct ? "Correct: no sign of the problem here." : "Not quite: worth revising this before it comes up in class.";
+      result.className = `mt-2 text-sm ${r.correct ? "text-emerald-300" : "text-amber-300"}`;
+    } catch (err) {
+      result.textContent = err.message;
+      result.className = "mt-2 text-sm text-red-300";
+    }
+  };
+  c.append(form);
+  return c;
+}
+
+async function renderMap() {
+  const student = app.students.find((s) => s.id === app.studentId);
+  $("mapWho").textContent = student ? student.name : "Guest";
+  const legend = $("mapLegend");
+  legend.replaceChildren();
+  Object.values(MAP_STATUS).forEach(([label, fill, border]) => {
+    const item = el("span", "inline-flex items-center gap-1.5 text-xs text-slate-300");
+    const swatch = el("span", "inline-block h-3 w-3 rounded-sm border");
+    swatch.style.background = fill;
+    swatch.style.borderColor = border;
+    item.append(swatch, label);
+    legend.append(item);
+  });
+  let map;
+  try {
+    map = await api(`/api/concept-map${student ? `?student_id=${student.id}` : ""}`);
+  } catch (err) {
+    $("mapDrawing").replaceChildren(el("p", "text-sm text-red-300", err.message));
+    return;
+  }
+  $("mapDrawing").replaceChildren(drawMap(map));
+  const list = $("mapPredictions");
+  list.replaceChildren();
+  if (!student) {
+    list.append(el("p", "text-sm text-slate-400", "Pick a student in the header to colour the map and see predictions."));
+  } else if (!map.predictions.length) {
+    list.append(el("p", "text-sm text-slate-400", "No predictions yet: there is no suspected or confirmed misconception."));
+  } else {
+    map.predictions.forEach((p) => list.append(predictionCard(p)));
+  }
 }
 
 const MIND_STATUS = {
