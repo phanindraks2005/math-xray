@@ -280,6 +280,8 @@ def validate_steps(steps, question=None):
         steps             [{"n", "text", "status", "note"}, ...]
         first_error_step  step number (1-based) of the first mistake, or None
         error_type        e.g. "sign_error", or None if there is no mistake
+        error_before      text of the step the first mistake was compared with
+                          (used by the Counterexample Lab), or None
         final_answer      "correct" | "incorrect" | "not_finished" | "unclear"
     """
     var = None
@@ -292,8 +294,10 @@ def validate_steps(steps, question=None):
             start = None
 
     prev = start          # the last readable step we compare against
+    prev_text = question  # ...and how it was written
     first_error = None
     error_type = None
+    error_before = None   # text of the step the first error was compared with
     rows = []
 
     for n, text in enumerate(steps, start=1):
@@ -313,6 +317,7 @@ def validate_steps(steps, question=None):
         if prev is None:  # no question given: the first readable step is the start
             row.update(status="valid", note="Starting point.")
             prev = start = cur
+            prev_text = text
             continue
 
         same = equivalent(prev, cur, var)
@@ -326,10 +331,11 @@ def validate_steps(steps, question=None):
             status = "first_error"
             first_error = n
             error_type = classify_error(prev, cur, var)
+            error_before = prev_text
         else:
             status = "new_error"
         row.update(status=status, note=NOTES[status])
-        prev = cur
+        prev, prev_text = cur, text
 
     # Final answer, judged on the last readable student step:
     #   different solutions from the question -> incorrect (whatever its form)
@@ -349,5 +355,6 @@ def validate_steps(steps, question=None):
         "steps": rows,
         "first_error_step": first_error,
         "error_type": error_type,
+        "error_before": error_before,
         "final_answer": final,
     }
