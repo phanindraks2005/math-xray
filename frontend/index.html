@@ -3,27 +3,38 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
   <title>Math X-Ray</title>
   <link rel="icon" href="data:,">
 
-  <!-- Libraries (all open source, loaded from CDNs): Tailwind CSS, KaTeX, Inter font -->
+  <!-- Libraries (all open source, loaded from CDNs): Tailwind CSS, KaTeX, Google Fonts -->
   <script src="https://cdn.tailwindcss.com/3.4.16"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Open+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
   <script>
-    // Dark navy / blue theme
+    // Design system (UI/UX Pro Max: "Minimalism & Swiss Style", dark).
+    // Every colour is defined ONCE here; the page only uses these names.
     tailwind.config = {
       theme: {
         extend: {
           colors: {
-            navy: { 950: "#070d1a", 900: "#0b1426", 850: "#0f1a31", 800: "#13213d", 700: "#1d2e52", 600: "#2a3f6b" },
+            navy: {
+              950: "#0B1120",  // inset fields (darkest)
+              900: "#0F172A",  // page background
+              850: "#111827",  // cards
+              800: "#1E293B",  // muted surfaces, hover
+              700: "#334155",  // borders
+              600: "#475569",  // strong borders
+            },
+            primary: { DEFAULT: "#2563EB", hover: "#3B82F6" },  // learning blue
           },
           fontFamily: {
-            sans: ["Inter", "system-ui", "sans-serif"],
+            heading: ["Poppins", "system-ui", "sans-serif"],
+            sans: ["Open Sans", "system-ui", "sans-serif"],
             mono: ["JetBrains Mono", "ui-monospace", "monospace"],
           },
         },
@@ -31,71 +42,98 @@
     };
   </script>
   <style>
-    body { background: #070d1a; }
-    .card { background: rgba(15, 26, 49, 0.85); border: 1px solid #1d2e52; border-radius: 0.875rem; }
-    .label { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8193b5; font-weight: 600; }
+    body { background: #0F172A; }
+    .card { background: #111827; border: 1px solid #334155; border-radius: 0.75rem; }
+    .label { font-family: Poppins, system-ui, sans-serif; font-size: 12px; letter-spacing: 0.06em;
+             text-transform: uppercase; color: #CBD5E1; font-weight: 600; }
     .katex { font-size: 1.05em; }
-    .msg { white-space: pre-line; line-height: 1.6; }
-    input:focus, select:focus, button:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }
+    .msg { white-space: pre-line; line-height: 1.65; }
+    /* Visible keyboard focus on every control (never removed) */
+    :focus-visible { outline: 2px solid #3B82F6; outline-offset: 2px; border-radius: 6px; }
+    button, select, summary, label[for] { cursor: pointer; touch-action: manipulation; }
+    button:disabled { cursor: not-allowed; }
+    /* Skip link: hidden until focused with the keyboard */
+    .skip-link { position: absolute; left: 1rem; top: -4rem; z-index: 60; padding: 0.5rem 1rem;
+                 background: #2563EB; color: #fff; border-radius: 0.5rem; }
+    .skip-link:focus { top: 0.75rem; }
+    /* Respect "reduce motion": no transitions, slow spinner */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+      .animate-spin { animation-duration: 3s; }
+    }
   </style>
 </head>
 
 <body class="min-h-screen font-sans text-slate-200 antialiased">
+  <a href="#views" class="skip-link">Skip to main content</a>
 
   <!-- ===================== Header ===================== -->
-  <header class="border-b border-navy-700 bg-navy-900/80">
-    <div class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-3 px-4 py-3">
-      <div class="mr-auto">
-        <h1 class="text-lg font-semibold tracking-tight text-white">Math X-Ray</h1>
-        <p class="text-xs text-slate-400">Finds the first step where your working broke. You fix it yourself.</p>
+  <header class="border-b border-navy-700 bg-navy-900/95 lg:sticky lg:top-0 lg:z-40 lg:backdrop-blur">
+    <div class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-3 px-4 pt-3">
+      <div class="mr-auto flex items-center gap-3">
+        <span class="grid h-10 w-10 place-items-center rounded-lg bg-primary text-white" aria-hidden="true">
+          <svg data-icon="scan" class="h-6 w-6"></svg>
+        </span>
+        <div>
+          <h1 class="font-heading text-lg font-semibold leading-tight text-white">Math X-Ray</h1>
+          <p class="text-xs text-slate-400">Find the first broken step. Fix it yourself.</p>
+        </div>
       </div>
-      <span id="modePill" class="rounded-full border border-navy-600 px-2.5 py-1 text-xs text-slate-300">Connecting...</span>
 
-      <!-- Student picker: just a name, no login. Only used to keep a history. -->
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="modePill" class="rounded-full border border-navy-600 px-3 py-1 text-xs text-slate-300">Connecting...</span>
+
+        <!-- Student picker: just a name, no login. Only used to keep a history. -->
         <label class="sr-only" for="studentSelect">Student</label>
-        <select id="studentSelect" class="rounded-lg border border-navy-600 bg-navy-850 px-3 py-1.5 text-sm text-slate-200">
+        <select id="studentSelect" class="h-10 rounded-lg border border-navy-600 bg-navy-850 px-3 text-sm text-slate-200 transition-colors hover:border-slate-400">
           <option value="">Guest (no history)</option>
         </select>
-        <button id="addStudentBtn" type="button" class="rounded-lg border border-navy-600 px-3 py-1.5 text-sm text-slate-300 hover:bg-navy-800">Add student</button>
-      </div>
+        <button id="addStudentBtn" type="button"
+                class="inline-flex h-10 items-center gap-1.5 rounded-lg border border-navy-600 px-3 text-sm text-slate-200 transition-colors duration-150 hover:bg-navy-800">
+          <svg data-icon="user-plus" class="h-4 w-4"></svg>Add student
+        </button>
 
-      <div class="flex overflow-hidden rounded-lg border border-navy-600 text-sm" role="group" aria-label="View">
-        <button type="button" data-view="work" class="view-btn px-3 py-1.5">Workspace</button>
-        <button type="button" data-view="history" class="view-btn px-3 py-1.5">History</button>
-        <button type="button" data-view="mind" class="view-btn px-3 py-1.5">Misconceptions</button>
+        <div class="flex h-10 overflow-hidden rounded-lg border border-navy-600 text-sm" role="group" aria-label="Hint language">
+          <button type="button" data-lang="en" class="lang-btn px-3">English</button>
+          <button type="button" data-lang="hinglish" class="lang-btn px-3">Hinglish</button>
+        </div>
       </div>
-
-      <div class="flex overflow-hidden rounded-lg border border-navy-600 text-sm" role="group" aria-label="Language">
-        <button type="button" data-lang="en" class="lang-btn px-3 py-1.5">English</button>
-        <button type="button" data-lang="hinglish" class="lang-btn px-3 py-1.5">Hinglish</button>
-      </div>
-
-      <label class="sr-only" for="sampleSelect">Try a sample</label>
-      <select id="sampleSelect" class="rounded-lg border border-navy-600 bg-navy-850 px-3 py-1.5 text-sm text-slate-200">
-        <option value="" selected disabled>Try a sample</option>
-      </select>
     </div>
+
+    <!-- Views: the current one is underlined and marked aria-current -->
+    <nav class="mx-auto mt-2 flex max-w-[1400px] overflow-x-auto px-2 sm:gap-1 sm:px-4" aria-label="Views">
+      <button type="button" data-view="work" class="view-btn">
+        <svg data-icon="layout" class="h-4 w-4"></svg>Workspace
+      </button>
+      <button type="button" data-view="history" class="view-btn">
+        <svg data-icon="clock" class="h-4 w-4"></svg>History
+      </button>
+      <button type="button" data-view="mind" class="view-btn">
+        <svg data-icon="target" class="h-4 w-4"></svg>Misconceptions
+      </button>
+    </nav>
   </header>
 
   <!-- Add a student (shown when "Add student" is pressed) -->
-  <form id="addStudentForm" class="mx-auto hidden max-w-[1400px] flex-wrap items-center gap-2 px-4 pt-3">
-    <label for="newStudentName" class="text-sm text-slate-300">New student's name</label>
+  <form id="addStudentForm" class="mx-auto hidden max-w-[1400px] flex-wrap items-center gap-2 px-4 pt-4">
+    <label for="newStudentName" class="text-sm text-slate-200">New student's name</label>
     <input id="newStudentName" maxlength="40" autocomplete="off"
-           class="w-56 rounded-md border border-navy-700 bg-navy-950 px-3 py-1.5 text-sm">
-    <button type="submit" class="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-blue-500">Save</button>
-    <button type="button" id="cancelAddStudent" class="px-2 py-1.5 text-sm text-slate-400 hover:text-slate-200">Cancel</button>
+           class="h-10 w-56 rounded-lg border border-navy-700 bg-navy-950 px-3 text-sm">
+    <button type="submit" class="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary-hover">Save</button>
+    <button type="button" id="cancelAddStudent" class="h-10 px-3 text-sm text-slate-300 transition-colors hover:text-white">Cancel</button>
   </form>
 
-  <!-- ===================== Banners (mock data, template hints, errors) ===================== -->
-  <div id="banners" class="mx-auto max-w-[1400px] space-y-2 px-4 pt-3" aria-live="polite"></div>
+  <!-- ===================== Banners (samples, template hints, errors) ===================== -->
+  <div id="banners" class="mx-auto max-w-[1400px] space-y-2 px-4 pt-4" aria-live="polite"></div>
+
+  <div id="views" tabindex="-1">
 
   <!-- ===================== History view ===================== -->
   <section id="historyView" class="mx-auto hidden max-w-[1400px] px-4 py-4" aria-labelledby="historyTitle">
-    <div class="card p-4">
-      <div class="mb-3 flex items-center justify-between">
+    <div class="card p-5">
+      <div class="mb-4 flex items-center justify-between">
         <h2 id="historyTitle" class="label">History</h2>
-        <span id="historyWho" class="text-xs text-slate-400"></span>
+        <span id="historyWho" class="text-sm text-slate-300"></span>
       </div>
       <div id="historyBody"></div>
     </div>
@@ -103,58 +141,67 @@
 
   <!-- ===================== Misconceptions view ===================== -->
   <section id="mindView" class="mx-auto hidden max-w-[1400px] px-4 py-4" aria-labelledby="mindTitle">
-    <div class="card p-4">
+    <div class="card p-5">
       <div class="mb-1 flex items-center justify-between">
         <h2 id="mindTitle" class="label">Misconceptions</h2>
-        <span id="mindWho" class="text-xs text-slate-400"></span>
+        <span id="mindWho" class="text-sm text-slate-300"></span>
       </div>
-      <p class="mb-4 text-xs text-slate-400">Built only from evidence: one mistake is never enough to label a student.</p>
-      <div id="mindBody" class="grid gap-3 md:grid-cols-2"></div>
+      <p class="mb-5 text-sm text-slate-400">Built only from evidence: one mistake is never enough to label a student.</p>
+      <div id="mindBody" class="grid gap-4 md:grid-cols-2"></div>
     </div>
   </section>
 
-  <!-- ===================== Three panels (the workspace) ===================== -->
-  <main id="workView" class="mx-auto grid max-w-[1400px] gap-4 px-4 py-4 lg:grid-cols-12">
+  <!-- ===================== Workspace: photo | your working | analysis ===================== -->
+  <main id="workView" class="mx-auto grid max-w-[1400px] grid-cols-1 gap-4 px-4 py-4 lg:grid-cols-12">
 
     <!-- Left: the photo -->
-    <section class="card p-4 lg:col-span-3" aria-labelledby="photoTitle">
+    <section class="card min-w-0 p-5 lg:col-span-3" aria-labelledby="photoTitle">
       <h2 id="photoTitle" class="label mb-3">Photo</h2>
       <label id="dropZone" for="photoInput"
-             class="flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-navy-600 bg-navy-950/60 px-4 py-6 text-center hover:border-blue-500">
-        <span class="text-sm font-medium text-slate-200">Upload a photo of your working</span>
-        <span class="mt-1 text-xs text-slate-400">JPG, PNG, WEBP or HEIC, up to 10 MB</span>
+             class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-navy-600 bg-navy-950 px-4 py-7 text-center transition-colors duration-150 hover:border-primary-hover">
+        <svg data-icon="upload" class="h-7 w-7 text-blue-400"></svg>
+        <span class="text-sm font-semibold text-slate-100">Upload a photo of your working</span>
+        <span class="text-xs text-slate-400">JPG, PNG, WEBP or HEIC, up to 10 MB</span>
       </label>
       <input id="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" class="sr-only">
-      <div id="photoBox" class="mt-3"></div>
+
+      <label for="sampleSelect" class="mt-4 block text-xs font-semibold text-slate-300">Or try a saved example</label>
+      <select id="sampleSelect" class="mt-1 h-10 w-full rounded-lg border border-navy-600 bg-navy-850 px-3 text-sm text-slate-200 transition-colors hover:border-slate-400">
+        <option value="" selected disabled>Choose an example</option>
+      </select>
+
+      <div id="photoBox" class="mt-4"></div>
       <p id="readBy" class="mt-2 text-xs text-slate-400"></p>
     </section>
 
     <!-- Middle: the steps -->
-    <section class="card p-4 lg:col-span-4" aria-labelledby="stepsTitle">
-      <div class="mb-3 flex items-center justify-between">
+    <section class="card min-w-0 p-5 lg:col-span-4" aria-labelledby="stepsTitle">
+      <div class="mb-3 flex items-center justify-between gap-2">
         <h2 id="stepsTitle" class="label">Your working</h2>
         <span id="finalPill"></span>
       </div>
 
-      <div id="emptySteps" class="rounded-lg bg-navy-950/60 p-4 text-sm text-slate-400">
-        Upload a photo or try a sample. The lines we read will appear here so you can check them.
+      <div id="emptySteps" class="rounded-lg border border-navy-700 bg-navy-950 p-4 text-sm text-slate-300">
+        Upload a photo or choose an example. The lines we read will appear here so you can check them.
       </div>
 
       <div id="stepsArea" class="hidden">
-        <label for="questionInput" class="text-xs font-medium text-slate-400">Question</label>
-        <input id="questionInput" class="mt-1 w-full rounded-md border border-navy-700 bg-navy-950 px-3 py-2 font-mono text-sm" spellcheck="false"
+        <label for="questionInput" class="text-xs font-semibold text-slate-300">Question</label>
+        <input id="questionInput" class="mt-1 h-10 w-full rounded-lg border border-navy-700 bg-navy-950 px-3 font-mono text-sm" spellcheck="false"
                placeholder="e.g. x^2 - 8x + 15 = 0">
         <div id="questionPreview" class="mt-1 min-h-[1.5rem] text-slate-300"></div>
 
         <div id="stepsList" class="mt-4 space-y-2"></div>
 
-        <button id="addStep" type="button" class="mt-2 text-sm text-blue-400 hover:text-blue-300">Add a step</button>
-        <p class="mt-1 text-xs text-slate-500">Typing tips: x^2 for x², +- for ±, sqrt(64 - 60) for a square root, "x = 5 or x = 3" for two answers.</p>
+        <button id="addStep" type="button" class="mt-2 inline-flex min-h-[40px] items-center gap-1.5 text-sm font-semibold text-blue-400 transition-colors hover:text-blue-300">
+          <svg data-icon="plus" class="h-4 w-4"></svg>Add a step
+        </button>
+        <p class="mt-1 text-xs text-slate-400">Typing tips: x^2 for x², +- for ±, sqrt(64 - 60) for a square root, "x = 5 or x = 3" for two answers.</p>
 
         <div class="mt-4 border-t border-navy-700 pt-4">
           <button id="checkBtn" type="button"
-                  class="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:bg-navy-700 disabled:text-slate-400">
-            Check my working
+                  class="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-primary-hover disabled:bg-navy-800 disabled:text-slate-400">
+            <svg data-icon="check" class="h-4 w-4"></svg>Check my working
           </button>
           <p id="checkHelp" class="mt-2 text-center text-xs text-slate-400"></p>
         </div>
@@ -162,24 +209,29 @@
     </section>
 
     <!-- Right: the analysis and the tutor -->
-    <section class="space-y-4 lg:col-span-5" aria-label="Analysis">
+    <section class="min-w-0 space-y-4 lg:col-span-5" aria-label="Analysis">
       <div id="analysisEmpty" class="card p-5 text-sm text-slate-300">
-        <h2 class="label mb-3">How it works</h2>
-        <ol class="space-y-2 text-slate-300">
-          <li><span class="font-semibold text-white">1.</span> Upload your working, or try a sample.</li>
-          <li><span class="font-semibold text-white">2.</span> Check the lines we read, then press <em>Check my working</em>.</li>
-          <li><span class="font-semibold text-white">3.</span> A computer algebra system (SymPy) finds the first broken step. Hints help you fix it yourself. The answer is never given away.</li>
+        <h2 class="label mb-4">How it works</h2>
+        <ol class="space-y-4">
+          <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-navy-800 font-heading text-sm font-semibold text-white">1</span>
+            <span>Upload your working, or choose an example.</span></li>
+          <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-navy-800 font-heading text-sm font-semibold text-white">2</span>
+            <span>Check the lines we read, then press <strong class="text-white">Check my working</strong>.</span></li>
+          <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-navy-800 font-heading text-sm font-semibold text-white">3</span>
+            <span>A computer algebra system (SymPy) finds the first broken step. Hints help you fix it yourself. The answer is never given away.</span></li>
         </ol>
       </div>
       <div id="analysis" class="hidden space-y-4"></div>
     </section>
   </main>
 
+  </div>
+
   <!-- ===================== Loading overlay ===================== -->
   <div id="loading" class="fixed inset-0 z-50 hidden items-center justify-center bg-navy-950/70 backdrop-blur-sm" role="status" aria-live="assertive">
-    <div class="flex items-center gap-3 rounded-xl border border-navy-600 bg-navy-900 px-5 py-4">
-      <span class="h-5 w-5 animate-spin rounded-full border-2 border-blue-400 border-t-transparent"></span>
-      <span id="loadingText" class="text-sm text-slate-200">Working...</span>
+    <div class="flex items-center gap-3 rounded-xl border border-navy-600 bg-navy-850 px-5 py-4 shadow-lg">
+      <span class="h-5 w-5 animate-spin rounded-full border-2 border-blue-400 border-t-transparent" aria-hidden="true"></span>
+      <span id="loadingText" class="text-sm text-slate-100">Working...</span>
     </div>
   </div>
 
@@ -208,20 +260,60 @@ const app = {
 
 const $ = (id) => document.getElementById(id);
 
+// =====================================================================
+// Icons: one small outline set (24x24, 2px stroke), drawn as SVG paths.
+// Colour is never the only signal: every status badge also has an icon and a word.
+// =====================================================================
+const ICONS = {
+  check: "M5 12l5 5L20 7",
+  x: "M6 6l12 12M18 6L6 18",
+  arrow: "M5 12h14M13 6l6 6-6 6",
+  info: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 16v-5M12 8h.01",
+  help: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7M12 17h.01",
+  upload: "M12 15V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4",
+  layout: "M4 4h16v16H4zM4 10h16M10 10v10",
+  clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2",
+  target: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2",
+  scan: "M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10",
+  plus: "M12 5v14M5 12h14",
+  "user-plus": "M9 4.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7M3 20a6 6 0 0 1 12 0M19 8v6M16 11h6",
+};
+
+// Draw an icon into an <svg> element (decorative: hidden from screen readers)
+function drawIcon(svg, name) {
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.replaceChildren(path);
+  return svg;
+}
+
+function icon(name, cls = "h-3.5 w-3.5") {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", `${cls} shrink-0`);
+  return drawIcon(svg, name);
+}
+
 // Words shown for each status / error type.
 const STATUS = {
-  valid:       { label: "Correct",         row: "border-l-emerald-500",                                      badge: "bg-emerald-500/15 text-emerald-300" },
-  given:       { label: "Given",           row: "border-l-sky-400",                                          badge: "bg-sky-400/15 text-sky-300" },
-  first_error: { label: "First error",     row: "border-l-red-500 bg-red-500/10 ring-1 ring-red-500/70",       badge: "bg-red-500 text-white" },
-  carried:     { label: "Carried forward", row: "border-l-amber-400",                                        badge: "bg-amber-400/15 text-amber-300" },
-  new_error:   { label: "Another error",   row: "border-l-red-400",                                          badge: "bg-red-400/15 text-red-300" },
-  unclear:     { label: "Unclear",         row: "border-l-slate-500",                                        badge: "bg-slate-500/20 text-slate-300" },
+  valid:       { label: "Correct",         icon: "check", row: "border-l-emerald-500",                                badge: "bg-emerald-500/15 text-emerald-300" },
+  given:       { label: "Given",           icon: "info",  row: "border-l-sky-400",                                    badge: "bg-sky-400/15 text-sky-300" },
+  first_error: { label: "First error",     icon: "x",     row: "border-l-red-500 bg-red-500/10 ring-1 ring-red-500/70", badge: "bg-red-500 text-white" },
+  carried:     { label: "Carried forward", icon: "arrow", row: "border-l-amber-400",                                  badge: "bg-amber-400/15 text-amber-300" },
+  new_error:   { label: "Another error",   icon: "x",     row: "border-l-red-400",                                    badge: "bg-red-400/15 text-red-300" },
+  unclear:     { label: "Unclear",         icon: "help",  row: "border-l-slate-400",                                  badge: "bg-slate-500/20 text-slate-200" },
 };
 const FINAL = {
-  correct:      ["Final answer: correct", "bg-emerald-500/15 text-emerald-300"],
-  incorrect:    ["Final answer: incorrect", "bg-red-500/15 text-red-300"],
-  not_finished: ["Not finished yet", "bg-amber-400/15 text-amber-300"],
-  unclear:      ["Could not read", "bg-slate-500/20 text-slate-300"],
+  correct:      ["Final answer: correct", "bg-emerald-500/15 text-emerald-300", "check"],
+  incorrect:    ["Final answer: incorrect", "bg-red-500/15 text-red-300", "x"],
+  not_finished: ["Not finished yet", "bg-amber-400/15 text-amber-300", "arrow"],
+  unclear:      ["Could not read", "bg-slate-500/20 text-slate-200", "help"],
 };
 const ERRORS = {
   sign_error:          ["Sign error", "A sign changed when it should not have."],
@@ -333,6 +425,7 @@ function postJson(path, body) {
 async function withLoading(text, work) {
   $("loadingText").textContent = text;
   $("loading").classList.replace("hidden", "flex");
+  $("views").setAttribute("aria-busy", "true");  // tells screen readers the page is updating
   app.error = null;
   try {
     await work();
@@ -340,6 +433,7 @@ async function withLoading(text, work) {
     app.error = err.message;
   } finally {
     $("loading").classList.replace("flex", "hidden");
+    $("views").removeAttribute("aria-busy");
     renderBanners();
     refreshStatus();  // a model may have run out of quota during this action
   }
@@ -384,7 +478,7 @@ function renderLanguage() {
   document.querySelectorAll(".lang-btn").forEach((b) => {
     const on = b.dataset.lang === app.language;
     b.setAttribute("aria-pressed", on);
-    b.className = `lang-btn px-3 py-1.5 ${on ? "bg-blue-600 text-white" : "text-slate-300 hover:bg-navy-800"}`;
+    b.className = `lang-btn px-3 transition-colors duration-150 ${on ? "bg-primary font-semibold text-white" : "text-slate-300 hover:bg-navy-800"}`;
   });
 }
 
@@ -430,17 +524,17 @@ function renderSteps() {
     const row = el("div", "step rounded-lg border border-navy-700 border-l-4 bg-navy-950/40 p-3");
     row.dataset.index = i;
 
-    const top = el("div", "flex items-center gap-2");
+    const top = el("div", "flex flex-wrap items-center gap-2");  // badge and Remove wrap below on phones
     top.append(el("span", "w-6 shrink-0 text-center text-xs font-semibold text-slate-400", String(i + 1)));
-    const input = el("input", "min-w-0 flex-1 rounded-md border border-navy-700 bg-navy-950 px-2 py-1.5 font-mono text-sm");
+    const input = el("input", "h-10 min-w-[12rem] flex-1 rounded-lg border border-navy-700 bg-navy-950 px-2 font-mono text-sm");
     input.value = step.text;
     input.placeholder = "Type a line of your working";
     input.spellcheck = false;
     input.setAttribute("aria-label", `Step ${i + 1}`);
     input.addEventListener("input", () => onStepEdited(i, input.value));
     top.append(input);
-    top.append(el("span", "badge hidden shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold"));
-    const remove = el("button", "shrink-0 rounded px-1.5 text-slate-500 hover:text-red-300", "Remove");
+    top.append(el("span", "badge hidden shrink-0 rounded px-2 py-0.5 text-xs font-semibold"));
+    const remove = el("button", "min-h-[32px] shrink-0 rounded px-2 text-slate-400 transition-colors hover:text-red-300", "Remove");
     remove.type = "button";
     remove.classList.add("text-xs");
     remove.onclick = () => { app.steps.splice(i, 1); resetResults(); renderSteps(); };
@@ -452,7 +546,7 @@ function renderSteps() {
     row.append(preview);
 
     if (step.raw && tidy(step.raw) !== step.text) {
-      row.append(el("div", "pl-8 text-xs text-slate-500", `Read from photo as: ${step.raw}`));
+      row.append(el("div", "pl-8 text-xs text-slate-400", `Read from photo as: ${step.raw}`));
     }
 
     const confirm = el("div", "confirm hidden mt-2 flex items-center justify-between gap-2 rounded-md bg-slate-500/15 px-2 py-1.5 pl-8 text-xs text-slate-300");
@@ -479,13 +573,13 @@ function updateRows() {
     const style = result ? STATUS[result.status] : null;
     const pending = step.needsConfirm && !step.confirmed;
 
-    row.className = "step rounded-lg border border-navy-700 border-l-4 p-3 " +
-      (style ? style.row : pending ? "border-l-slate-500 bg-slate-500/10 opacity-80" : "border-l-navy-600 bg-navy-950/40");
+    row.className = "step rounded-lg border border-navy-700 border-l-4 p-3 transition-colors duration-200 " +
+      (style ? style.row : pending ? "border-l-slate-400 bg-slate-500/10" : "border-l-navy-600 bg-navy-950");
 
     const badge = row.querySelector(".badge");
     badge.classList.toggle("hidden", !style);
-    if (style) badge.className = `badge shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold ${style.badge}`;
-    badge.textContent = style ? style.label : "";
+    if (style) badge.className = `badge inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold ${style.badge}`;
+    badge.replaceChildren(...(style ? [icon(style.icon), style.label] : []));
 
     row.querySelector(".confirm").classList.toggle("hidden", !pending);
     row.querySelector(".confirm").classList.toggle("flex", pending);
@@ -499,8 +593,10 @@ function updateRows() {
   const pill = $("finalPill");
   pill.replaceChildren();
   if (app.validation) {
-    const [text, cls] = FINAL[app.validation.final_answer];
-    pill.append(el("span", `rounded-full px-2.5 py-1 text-xs font-semibold ${cls}`, text));
+    const [text, cls, name] = FINAL[app.validation.final_answer];
+    const p = el("span", `inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${cls}`);
+    p.append(icon(name), text);
+    pill.append(p);
   }
 
   // Check button: only when every unsure step is confirmed
@@ -518,7 +614,7 @@ function card(title, extraTag) {
   return c;
 }
 
-function tag(text, cls) { return el("span", `rounded-full px-2 py-0.5 text-[11px] font-semibold ${cls}`, text); }
+function tag(text, cls) { return el("span", `rounded-full px-2 py-0.5 text-xs font-semibold ${cls}`, text); }
 
 function renderAnalysis() {
   const box = $("analysis");
@@ -608,14 +704,14 @@ function renderTutor() {
   t.messages.forEach((m) => {
     if (m.role === "student") {
       const item = el("div", "border-l-2 border-slate-600 pl-3");
-      item.append(el("div", "text-[11px] uppercase tracking-wide text-slate-500", "You"));
+      item.append(el("div", "text-xs uppercase tracking-wide text-slate-400", "You"));
       item.append(el("div", "font-mono text-sm text-slate-200", m.text));
       log.append(item);
       return;
     }
     const isHint = m.level !== null;
     const item = el("div", `border-l-2 pl-3 ${isHint ? "border-blue-500" : "border-emerald-500/70"}`);
-    const meta = el("div", "flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-wide text-slate-400");
+    const meta = el("div", "flex flex-wrap items-center gap-2 text-xs uppercase tracking-wide text-slate-400");
     meta.append(el("span", "", isHint ? `Hint, level ${m.level}` : "Check"));
     if (isHint) {
       meta.append(m.source === "llm"
@@ -637,11 +733,11 @@ function renderTutor() {
       "Solved. Your final answer was verified by SymPy."));
   } else {
     const form = el("form", "mt-4 flex gap-2");
-    const input = el("input", "min-w-0 flex-1 rounded-md border border-navy-700 bg-navy-950 px-3 py-2 font-mono text-sm");
+    const input = el("input", "min-h-[44px] min-w-0 flex-1 rounded-lg border border-navy-700 bg-navy-950 px-3 font-mono text-sm");
     input.placeholder = t.phase === "fix" ? "Type your corrected step, or a number to answer" : "Type your next step";
     input.setAttribute("aria-label", "Your answer");
     input.spellcheck = false;
-    const send = el("button", "rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500", "Submit");
+    const send = el("button", "min-h-[44px] rounded-lg bg-primary px-5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-primary-hover", "Submit");
     send.type = "submit";
     form.append(input, send);
     form.onsubmit = (e) => { e.preventDefault(); sendReply(input.value); };
@@ -817,13 +913,19 @@ async function addStudent(name) {
   });
 }
 
+// Each view has a link (#history, #misconceptions) so it can be opened or shared directly.
+const VIEW_HASH = { work: "", history: "#history", mind: "#misconceptions" };
+
 function setView(view) {
   app.view = view;
   document.querySelectorAll(".view-btn").forEach((b) => {
     const on = b.dataset.view === view;
-    b.setAttribute("aria-pressed", on);
-    b.className = `view-btn px-3 py-1.5 ${on ? "bg-blue-600 text-white" : "text-slate-300 hover:bg-navy-800"}`;
+    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    b.className = "view-btn inline-flex h-11 items-center gap-1.5 border-b-2 px-2 text-sm font-semibold sm:gap-2 sm:px-3 " +
+      "whitespace-nowrap transition-colors duration-150 " +
+      (on ? "border-primary-hover text-white" : "border-transparent text-slate-400 hover:text-slate-200");
   });
+  history.replaceState(null, "", VIEW_HASH[view] || location.pathname);
   $("workView").classList.toggle("hidden", view !== "work");
   $("historyView").classList.toggle("hidden", view !== "history");
   $("mindView").classList.toggle("hidden", view !== "mind");
@@ -884,7 +986,7 @@ async function renderMisconceptions() {
       li.append(el("div", "text-xs text-slate-400", `${ev.date} · step ${ev.step}`));
       const line = el("div", "mt-1");
       renderLatex(line, toLatex(ev.line || ""));
-      const q = el("div", "mt-1 text-xs text-slate-500");
+      const q = el("div", "mt-1 text-xs text-slate-400");
       q.textContent = `Question: ${tidy(ev.question || "")}`;
       li.append(line, q);
       list.append(li);
@@ -989,8 +1091,13 @@ window.addEventListener("DOMContentLoaded", async () => {
     uploadPhoto(e.dataTransfer.files[0]);
   });
 
+  document.querySelectorAll("svg[data-icon]").forEach((svg) => drawIcon(svg, svg.dataset.icon));
   renderAll();
-  setView("work");
+  // Open the view named in the link (#history, #misconceptions), else the workspace.
+  // Also when only the # part changes (a typed link, or the browser's Back button).
+  const viewFromLink = () => Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] && VIEW_HASH[v] === location.hash) || "work";
+  setView(viewFromLink());
+  window.addEventListener("hashchange", () => setView(viewFromLink()));
   const saved = recall("mathxray.student");
   app.studentId = saved ? Number(saved) : null;
   await loadStudents();
