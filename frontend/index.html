@@ -189,14 +189,38 @@ const SAMPLE_NAMES = { correct: "Correct working", sign_error: "Sign error", zer
 // =====================================================================
 
 // SymPy style "x**2 - 5*x" -> school style "x^2 - 5x"
-function tidy(s) { return (s || "").replace(/\*\*/g, "^").replace(/\*/g, ""); }
+// A sign between two NUMBERS is kept as a dot: 4*1*15 -> 4·1·15 (never 4115).
+function tidy(s) {
+  return (s || "").replace(/\*\*/g, "^").replace(/(\d)\s*\*\s*(?=\d)/g, "$1·").replace(/\*/g, "");
+}
 
-// School maths -> LaTeX: sqrt(...), powers, ± and ×
+// sqrt(...) -> \sqrt{...}, even with brackets inside: sqrt((-8)^2 - 4·1·15)
+function sqrtToLatex(s) {
+  let out = "", i = 0;
+  while (i < s.length) {
+    if (s.startsWith("sqrt(", i)) {
+      let depth = 1, j = i + 5;
+      while (j < s.length && depth > 0) {
+        if (s[j] === "(") depth++;
+        if (s[j] === ")") depth--;
+        j++;
+      }
+      out += "\\sqrt{" + sqrtToLatex(s.slice(i + 5, depth === 0 ? j - 1 : j)) + "}";
+      i = j;
+    } else {
+      out += s[i++];
+    }
+  }
+  return out;
+}
+
+// School maths -> LaTeX: √ and sqrt(...), powers, ±, × and multiplication dots
 function mathToLatex(s) {
-  return s
+  s = s.replace(/√\s*\(/g, "sqrt(").replace(/√\s*(\d+)/g, "sqrt($1)");
+  return sqrtToLatex(s)
     .replace(/\+\/-|\+-|±/g, " \\pm ")
     .replace(/×/g, " \\times ")
-    .replace(/sqrt\(([^()]*)\)/g, "\\sqrt{$1}")
+    .replace(/[·⋅∙*]/g, " \\cdot ")
     .replace(/\^\(([^()]*)\)/g, "^{$1}")
     .replace(/\^(-?\d+)/g, "^{$1}");
 }

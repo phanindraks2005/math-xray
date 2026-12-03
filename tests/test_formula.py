@@ -84,13 +84,17 @@ def test_wrong_bottom_2a():
     assert statuses[-1] == "first_error" and error == "arithmetic_error"
 
 
-@pytest.mark.parametrize("line", [
-    "x1,2 = (8 ± 2)/2", "x₁,₂ = (8 ± 2)/2", "x_1,2 = (8 +- 2)/2", "x1, x2 = 5, 3",
-    "x1 = 5, x2 = 3", "x = (8 +/- 2)/2",
+@pytest.mark.parametrize("line, final", [
+    ("x1,2 = (8 ± 2)/2", "not_finished"),     # a ± line still needs working out
+    ("x₁,₂ = (8 ± 2)/2", "not_finished"),
+    ("x_1,2 = (8 +- 2)/2", "not_finished"),
+    ("x = (8 +/- 2)/2", "not_finished"),
+    ("x1, x2 = 5, 3", "correct"),
+    ("x1 = 5, x2 = 3", "correct"),
 ])
-def test_ways_of_writing_x_equals(line):
+def test_ways_of_writing_x_equals(line, final):
     statuses, _, r = check([Q, line])
-    assert statuses == ["valid", "valid"] and r["final_answer"] == "correct"
+    assert statuses == ["valid", "valid"] and r["final_answer"] == final
 
 
 def test_value_line_without_x_equals_is_a_set_of_values():

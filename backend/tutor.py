@@ -27,8 +27,9 @@ from sympy import FiniteSet, Integer, Symbol, expand, simplify, sympify
 
 from backend.counterexample import find_counterexample, show
 from backend.llm import LLMError, ask_llm
-from backend.validate import (UNICODE, classify_mistake, equivalent, is_formula_line, is_side_line,
-                              is_solved_form, line_ok, parse_step, pick_variable, solution_set)
+from backend.validate import (UNICODE, answers_complete, check_line, classify_mistake, continue_line,
+                              equivalent, is_formula_line, is_side_line, is_solved_form, parse_step,
+                              pick_variable, solution_set, tidy)
 
 log = logging.getLogger("math_xray.tutor")
 
@@ -229,7 +230,7 @@ def _flat(text):
     t = text.lower()
     for bad, good in UNICODE.items():
         t = t.replace(bad, good)
-    return re.sub(r"[\s$]", "", t).replace("**", "^").replace("*", "")
+    return re.sub(r"[\s$]", "", tidy(t)).replace("·", "*")  # 4*1*15 must not become 4115
 
 
 def _canon(step):
@@ -260,7 +261,7 @@ def find_leak(text, state):
     for bad, good in UNICODE.items():
         plain = plain.replace(bad, good)
 
-    spaced = plain.replace("**", "^").replace("*", "")  # keeps spaces: "c" in "remember c" stays a word
+    spaced = tidy(plain).replace("·", "*")  # keeps spaces: "c" in "remember c" stays a word
     for label, value in (state["counterexample"] or {}).get("secret", []):
         label_re = r"\s*".join(re.escape(ch) for ch in _flat(label))
         value_re = r"\s*".join(re.escape(ch) for ch in _flat(value))
@@ -470,6 +471,7 @@ def start_tutoring(question, steps, validation, language="en"):
         "counterexample": None, "misconception": None, "diagnostic": None,
         "formula_mistake": False,  # is the wrong line quadratic-formula working?
         "last_good": None,       # last checked-correct line while the student carries on
+        "answers": list(validation.get("answers", [])),  # from "x1 = ..." lines so far
     }
     n = validation["first_error_step"]
     if n:
@@ -505,9 +507,15 @@ def _same_line(a, b):
 
 
 def _finish_if_solved(state, step):
-    """If the student reached 'x = ...' and it matches the question, we are done."""
-    question = parse_step(state["question"])
-    if is_solved_form(step, _var(state)) and equivalent(question, step, _var(state)):
+    """If the student reached 'x = ...' and it matches the question, we are done.
+    Answers given one per line (x1 = 5, then x2 = 3) are collected until all are there."""
+    question, x = parse_step(state["question"]), _var(state)
+    if step.get("partial"):
+        state["answers"] += [str(v) for _, v in step["parts"]]
+        complete = answers_complete(question, [sympify(a) for a in state["answers"]], x)
+    else:
+        complete = is_solved_form(step, x) and equivalent(question, step, x)
+    if complete:
         state["phase"] = "done"
         _say(state, _phrase(state, "done"))
         return True
@@ -533,36 +541,38 @@ def _check_diagnostic(state, number):
         _climb(state)
 
 
-def _check_fix(state, text, attempt):
-    """The student is trying to fix the wrong line."""
-    x, before = _var(state), parse_step(state["before"])
-    if _same_line(before, attempt):
+def _stays_put(step):
+    """Side lines (the formula, D = ...) and single answers (x1 = 5) are checked,
+    but never become the 'line before' that later lines are compared with."""
+    return is_side_line(step) or step.get("partial", False)
+
+
+def _check_fix(state, text, attempt, same):
+    """The student is trying to fix the wrong line. `same`: is the attempt correct?"""
+    if _same_line(parse_step(state["before"]), attempt):
         _say(state, _phrase(state, "same_as_before", label=state["wrong_label"]))
         return
-    same = line_ok(before, attempt, x)
     if same is None:
         _say(state, _phrase(state, "need_equation"))
     elif same:
         _say(state, _phrase(state, "fixed"))
-        # a fixed side line (the formula, D = ...) does not replace the line before
         state.update(phase="continue", diagnostic=None,
-                     last_good=state["before"] if is_side_line(attempt) else text)
-        if is_side_line(attempt) or not _finish_if_solved(state, attempt):
+                     last_good=state["before"] if _stays_put(attempt) else text)
+        if not _finish_if_solved(state, attempt):
             _say(state, _phrase(state, "carry_on"))
     else:
         _set_mistake(state, state["before"], text, state["wrong_label"], keep_known_type=True)
         _climb(state)
 
 
-def _check_next(state, text, attempt):
+def _check_next(state, text, attempt, same):
     """The student is carrying on alone after a fix (or after correct working)."""
-    same = line_ok(parse_step(state["last_good"]), attempt, _var(state))
     if same is None:
         _say(state, _phrase(state, "need_equation"))
     elif same:
-        if not is_side_line(attempt):  # side lines are checked, but don't become the "last good line"
+        if not _stays_put(attempt):
             state["last_good"] = text
-        if is_side_line(attempt) or not _finish_if_solved(state, attempt):
+        if not _finish_if_solved(state, attempt):
             _say(state, _phrase(state, "good_step"))
     else:  # a new mistake: start the ladder again for this line
         state.update(phase="fix", level=0)
@@ -582,17 +592,19 @@ def respond(state, text):
         if number is not None:
             _check_diagnostic(state, number)
             return state
+    line = continue_line(text, state["var"])  # "= (8 ± 2)/2" continues "x = ..."
+    before = parse_step(state["before"] if state["phase"] == "fix" else state["last_good"])
     try:
-        attempt = parse_step(text)
-        if pick_variable(attempt) != _var(state):
-            raise ValueError(f"please use only the letter {state['var']}")
+        attempt, same, used, reading = check_line(before, line, _var(state))
     except ValueError as e:
         _say(state, _phrase(state, "cant_read", error=e))
         return state
+    if reading:  # e.g. "(Read 2.1 as 2 × 1.)"
+        _say(state, reading)
     if state["phase"] == "fix":
-        _check_fix(state, text, attempt)
+        _check_fix(state, used, attempt, same)
     else:
-        _check_next(state, text, attempt)
+        _check_next(state, used, attempt, same)
     return state
 
 

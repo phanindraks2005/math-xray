@@ -24,7 +24,7 @@ Two kinds of experiment:
 from sympy import expand, latex, simplify
 
 from backend import formula
-from backend.validate import coefficients_of, is_formula_line, is_side_line, parse_step, pick_variable
+from backend.validate import coefficients_of, is_formula_line, is_side_line, parse_step, pick_variable, tidy
 
 # Small numbers are easiest to check by hand: 1, -1, 2, -2, ..., 10, -10, then 0.
 TRY_VALUES = sorted(range(-10, 11), key=lambda v: (v == 0, abs(v), v < 0))
@@ -32,7 +32,7 @@ TRY_VALUES = sorted(range(-10, 11), key=lambda v: (v == 0, abs(v), v < 0))
 
 def show(expr):
     """Write a SymPy expression the way a student would: x^2 - 5x + 6."""
-    return str(expr).replace("**", "^").replace("*", "")
+    return tidy(str(expr))
 
 
 def _value(expr, var, v):
@@ -227,8 +227,7 @@ def find_counterexample(before_text, wrong_text):
     if side is not None:
         # Quote the student's own writing, e.g. "(x+2)(x-3)", not SymPy's reordering
         # (tidied: "x**2 - 5*x" is shown as "x^2 - 5x").
-        labels = tuple(t.split("=")[side].strip().replace("**", "^").replace("*", "")
-                       for t in (before_text, wrong_text))
+        labels = tuple(tidy(t.split("=")[side].strip()) for t in (before_text, wrong_text))
         result = _compare_values(before, wrong, side, labels, var)
     if result is None and before["kind"] == "eq" and wrong["kind"] == "eq" \
             and len(before["parts"]) == 1:

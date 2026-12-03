@@ -75,10 +75,15 @@ Rules:
   gives several answers, write them like "x = 4 or x = -1".
 - Quadratic formula working:
   - keep a line like "a = 1, b = -8, c = 15" as its own step, written exactly like that;
-  - write plus-or-minus as ±, square roots as sqrt(...), and put the top and the
-    bottom of every fraction in brackets, e.g. "x = (8 ± sqrt(64 - 60))/(2*1)";
+  - write plus-or-minus as ±, square roots as sqrt(...);
+  - a fraction bar means the WHOLE top over the WHOLE bottom: put each in brackets,
+    e.g. "x = (8 ± sqrt(64 - 60))/(2*1)";
+  - dots between numbers in a substitution (4.1.15, 4·1·15, 2.1) mean MULTIPLICATION:
+    write them as * in "sympy" (4*1*15, 2*1). A real decimal like 0.5 stays 0.5;
   - write the discriminant like "D = b**2 - 4*a*c = 64 - 60 = 4";
-  - write "x1,2 =" or "x₁,₂ =" as "x =".
+  - keep x1 / x2 labels ("x1 = (8+2)/2 = 10/2 = 5"), writing x₁ as x1 and x₁,₂ as x1,2;
+  - a line that starts with "=" continues the line above: keep it starting with "=".
+- "raw" is ALWAYS exactly what is written on the page (dots and all); only "sympy" is converted.
 - "confidence" (0 to 1): how sure you are that you read that line correctly.
   Messy, smudged or ambiguous handwriting: below 0.7. Guessing: below 0.4.
 - If you cannot read the question, use "" for "question" and "question_sympy".

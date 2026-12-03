@@ -31,6 +31,7 @@ Quadratic-formula working is supported too (checks in formula.py):
     x = (-b ± sqrt(b^2 - 4ac))/(2a) -> the formula itself
 """
 
+import itertools
 import re
 
 from sympy import Add, FiniteSet, Mul, Poly, Pow, S, Set, Symbol, Union, expand, simplify, solveset
@@ -61,12 +62,23 @@ LETTERS = {c: Symbol(c) for c in "abcdefghijklmnopqrstuvwxyz"}
 
 # Handwriting / OCR often gives these unicode characters.
 # (Δ becomes δ when lower-cased; we read it as D, the discriminant.)
-UNICODE = {"−": "-", "–": "-", "×": "*", "·": "*", "÷": "/", "²": "^2", "³": "^3",
+UNICODE = {"−": "-", "–": "-", "×": "*", "·": "*", "⋅": "*", "∙": "*", "÷": "/", "²": "^2", "³": "^3",
            "₁": "1", "₂": "2", "δ": "d"}
 
 # parse_expr uses Python's eval internally, so we only let through characters
 # that can appear in school algebra. This blocks any attempt to run code.
 ALLOWED_CHARS = re.compile(r"^[0-9a-z\s+\-*/^().±]*$")
+
+
+def tidy(text):
+    """
+    SymPy style -> school style, for showing maths to the student:
+    x**2 -> x^2 and 5*x -> 5x, but a sign BETWEEN TWO NUMBERS is kept (4*1*15 -> 4·1·15),
+    otherwise 4*1*15 would turn into 4115.
+    """
+    text = text.replace("**", "^")
+    text = re.sub(r"(?<=\d)\s*\*\s*(?=\d)", "·", text)
+    return text.replace("*", "")
 
 
 def _parse_expression(text, evaluate=True, pm=False):
@@ -102,6 +114,9 @@ def _normalize(text):
     s = s.replace("+/-", "±").replace("+-", "±")
     s = re.sub(r"√\s*\(", "sqrt(", s)
     s = re.sub(r"√\s*(\d+)", r"sqrt(\1)", s)
+    # Dots as multiplication signs: a number with 2+ dots (4.1.15) can't be a decimal,
+    # so it always means 4 × 1 × 15. (A single dot, like 2.1, is tried both ways: see check_line.)
+    s = re.sub(r"\d+(?:\.\d+){2,}", lambda m: m.group().replace(".", "*"), s)
     # "x1,2 =", "x₁,₂ =", "x_1,2 =", "x1, x2 =" all mean "x =" (and so do "x1 =" / "x2 =")
     s = re.sub(r"\b([a-z])\s*_?\s*1\s*,\s*(?:\1\s*_?\s*)?2\s*=", r"\1 =", s)
     s = re.sub(r"\b([a-z])\s*_?\s*[12]\s*=", r"\1 =", s)
@@ -113,14 +128,37 @@ def _letters_apart(s):
     return re.sub(r"(?<=[abc])(?=[abc])", "*", s)
 
 
+def _bracket_fraction(text):
+    """
+    A fraction bar written on one line: 'P ± Q / R' means the WHOLE top over the
+    WHOLE bottom, (P ± Q)/(R). Only applies when the ± is outside any brackets
+    and a '/' comes after it; '(8 ± 2)/2' is left alone.
+    """
+    depth, pm_seen, slash = 0, False, None
+    for i, ch in enumerate(text):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0 and ch == "±":
+            pm_seen = True
+        elif depth == 0 and ch == "/" and pm_seen:
+            slash = i
+    if slash is None:
+        return text
+    return f"({text[:slash].strip()})/({text[slash + 1:].strip()})"
+
+
 def _with_pm(text, step):
     """Parse one side. A '±' gives TWO expressions (with + and with -), and the
     unevaluated ± version is kept in step['pm_expr'] for formula.py."""
     if "±" not in text:
         return [_parse_expression(text)]
+    step["has_pm"] = True
+    text = _bracket_fraction(text)
     values = [_parse_expression(text.replace("±", "+")), _parse_expression(text.replace("±", "-"))]
     try:  # only used to name a mistake, so a failure here must not make the line unreadable
-        step["pm_expr"] = _parse_expression(text, evaluate=False, pm=True)
+        step.setdefault("pm_expr", _parse_expression(text, evaluate=False, pm=True))
     except ValueError:
         pass
     return values
@@ -143,8 +181,8 @@ def _coefficient_line(match):
 def _formula_statement(s):
     """'x = (-b ± sqrt(b^2 - 4ac))/(2a)' -> is it the correct formula?"""
     s = _letters_apart(s)
-    s = re.sub(r"/\s*(\d*\s*a)\b", r"/(\1)", s)  # "/2a" means "/(2a)"
-    rhs = s.partition("=")[2]
+    rhs = _bracket_fraction(s.partition("=")[2])
+    rhs = re.sub(r"/\s*(\d*\s*a)\b", r"/(\1)", rhs)  # "/2a" means "/(2a)"
     plus, minus = _parse_expression(rhs.replace("±", "+")), _parse_expression(rhs.replace("±", "-"))
     return {"kind": "formula", "correct": formula.formula_is_correct(plus, minus)}
 
@@ -172,8 +210,11 @@ def parse_step(text):
         {"kind": "formula", "correct": True/False}    the quadratic formula itself
         {"kind": "discriminant", "pieces": [...]}     "D = 64 - 60 = 4"
     Lines with ± also keep "pm_expr" (for formula.py).
+    "x1 = 5" (one of the answers, on its own line) is marked "partial".
+    "x = (8+2)/2 = 10/2 = 5" has "chain_ok": False if its parts are not all equal.
     Raises ValueError with a student-friendly message if it can't be read.
     """
+    partial = _is_single_root_line(text)
     s = _normalize(text)
     if not s:
         raise ValueError("This step is empty")
@@ -203,14 +244,30 @@ def parse_step(text):
 
     for piece in pieces:
         if "=" not in piece and step["parts"]:  # "x = 5, 3": the 3 also means "x = 3"
-            left, rhs = step["parts"][-1][0], piece
-        elif piece.count("=") != 1:
-            raise ValueError(f"'{piece}' should have exactly one '=' sign")
+            left, sides = step["parts"][-1][0], [piece]
+        elif "=" not in piece:
+            raise ValueError(f"'{piece}' needs an '=' sign")
         else:
-            lhs, rhs = piece.split("=")
+            lhs, *sides = piece.split("=")
             left = _parse_expression(lhs)
-        step["parts"] += [(left, right) for right in _with_pm(rhs, step)]
+        # A chain "x = (8+2)/2 = 10/2 = 5": every part must be equal; the last one counts.
+        values = [_with_pm(side, step) for side in sides]
+        first = FiniteSet(*values[0])
+        if any(not _same_meaning(first, FiniteSet(*v)) for v in values[1:]):
+            step["chain_ok"] = False
+        step["parts"] += [(left, right) for right in values[-1]]
+    if partial:
+        step["partial"] = True
     return step
+
+
+def _is_single_root_line(text):
+    """'x1 = 5' or 'x₂ = 3': ONE of the answers on its own line (not 'x1,2 = ...' or 'x1 = 5, x2 = 3')."""
+    s = (text or "").strip().lower()
+    for bad, good in UNICODE.items():
+        s = s.replace(bad, good)
+    labels = re.findall(r"\b[a-z]\s*_?\s*[12]\s*[=,]", s)
+    return bool(re.match(r"[a-z]\s*_?\s*[12]\s*=", s)) and len(labels) == 1
 
 
 def _free_symbols(step):
@@ -307,17 +364,97 @@ def line_ok(before, step, var):
     Normal lines: same solutions (equivalent). The formula: written correctly.
     A 'D = ...' line: every piece equals b^2 - 4ac for the a, b, c of `before`.
     """
+    if step.get("chain_ok") is False:  # "x = (8+2)/2 = 12/2": the parts don't agree
+        return False
     if step["kind"] == "formula":
         return step["correct"]
     if step["kind"] == "discriminant":
         coeffs = coefficients_of(before, var)
         return None if coeffs is None else formula.bad_discriminant_piece(step["pieces"], coeffs) is None
+    if step.get("partial"):  # "x1 = 5": must be ONE of the solutions of the line before
+        if before["kind"] not in ("eq", "values"):
+            return None
+        return _all_inside(_meaning(step, var), _meaning(before, var))
     return equivalent(before, step, var)
 
 
+def _all_inside(some, solutions):
+    """True if every value in `some` is one of `solutions` (both finite sets)."""
+    if not (isinstance(some, FiniteSet) and isinstance(solutions, FiniteSet)):
+        return False
+    return all(any(simplify(p - q) == 0 for q in solutions) for p in some)
+
+
+def answers_complete(question, values, var):
+    """Do the answers given on separate lines (x1 = ..., x2 = ...) make up ALL the solutions?"""
+    return _same_meaning(FiniteSet(*values), _meaning(question, var))
+
+
+# ---------------------------------------------------------------------------
+# Reading a line the way a student means it
+# ---------------------------------------------------------------------------
+
+SINGLE_DOT = re.compile(r"(?<![\d.])\d+\.\d+(?![\d.])")
+
+
+def other_readings(text):
+    """
+    A dot between two numbers may be a decimal point OR a multiplication dot
+    (many students write 2.1 for 2 × 1). Yields (text, note) for every OTHER way
+    of reading the single-dot numbers in `text` (at most 3 of them, so at most 7 readings).
+    """
+    spots = list(SINGLE_DOT.finditer(text))[:3]
+    for choice in itertools.product([False, True], repeat=len(spots)):
+        if not any(choice):
+            continue  # all decimals: that is the normal reading
+        new, notes = text, []
+        for spot, as_times in zip(spots, choice):
+            if as_times:
+                number = spot.group()
+                dot = spot.start() + number.index(".")
+                new = new[:dot] + "*" + new[dot + 1:]  # same length, so later positions still fit
+                notes.append(f"{number} as {number.replace('.', ' × ')}")
+        yield new, "(Read " + " and ".join(notes) + ".)"
+
+
+def continue_line(text, label):
+    """A line starting with '=' continues the line above: '= (8 ± 2)/2' -> 'x = (8 ± 2)/2'."""
+    stripped = (text or "").strip()
+    return f"{label} {stripped}" if stripped.startswith("=") else text
+
+
+def _check_letters(step, var):
+    if not _free_symbols(step) <= {var}:
+        raise ValueError(f"This step uses letters other than {var}")
+
+
+def check_line(before, text, var):
+    """
+    Read one line and check it against `before`.
+    If it is wrong as read, and it has a number like 2.1, try reading the dot as
+    multiplication; use that reading only if it makes the step correct.
+    Returns (step, ok, text_used, note): ok is True / False / None (can't tell),
+    note says which reading was used (or ""). Raises ValueError if the line can't be read.
+    """
+    step = parse_step(text)
+    _check_letters(step, var)
+    ok = line_ok(before, step, var)
+    if ok is False:
+        for variant, note in other_readings(text):
+            try:
+                other = parse_step(variant)
+                _check_letters(other, var)
+            except ValueError:
+                continue
+            if line_ok(before, other, var):
+                return other, True, variant, note
+    return step, ok, text, ""
+
+
 def is_solved_form(step, var):
-    """True for final answers like 'x = 2 or x = 3' (x on one side, a number on the other)."""
-    if step["kind"] != "eq":
+    """True for final answers like 'x = 2 or x = 3' (x on one side, a number on the other).
+    A line with ± ('x = (8 ± 2)/2') is not a final answer yet: the values still need working out."""
+    if step["kind"] != "eq" or step.get("has_pm"):
         return False
     return all(
         (lhs == var and not rhs.free_symbols) or (rhs == var and not lhs.free_symbols)
@@ -422,6 +559,8 @@ def classify_mistake(before, wrong, var):
         return "coefficient_error"
     if wrong["kind"] == "formula":
         return "formula_error"
+    if wrong.get("chain_ok") is False:  # "(8+2)/2 = 12/2": a calculation inside the line went wrong
+        return "arithmetic_error"
     coeffs = coefficients_of(before, var)
     if wrong["kind"] == "discriminant":
         piece = formula.bad_discriminant_piece(wrong["pieces"], coeffs) if coeffs else None
@@ -489,25 +628,32 @@ def validate_steps(steps, question=None):
             start = None
 
     prev = start          # the last readable step we compare against
-    prev_text = question  # ...and how it was written
+    prev_text = question  # ...and how it was written (in the reading we used)
     first_error = None
     error_type = None
     error_before = None   # text of the step the first error was compared with
     rows = []
+    label = None          # what a line starting with "=" continues: the unknown (x), or D
+    answers = []          # values from "x1 = ...", "x2 = ..." lines at the end
 
     for n, text in enumerate(steps, start=1):
         row = {"n": n, "text": text, "status": "unclear", "note": ""}
         rows.append(row)
+        line = continue_line(text, label or str(var or "x"))
 
         try:
-            cur = parse_step(text)
             if var is None:
-                var = pick_variable(cur)
-            if not _free_symbols(cur) <= {var}:
-                raise ValueError(f"This step uses letters other than {var}")
+                var = pick_variable(parse_step(line))
+            if prev is None:
+                cur, same, used, reading = parse_step(line), None, line, ""
+                _check_letters(cur, var)
+            else:
+                cur, same, used, reading = check_line(prev, line, var)
         except ValueError as e:
             row["note"] = str(e)
             continue  # skip it; the next step is compared with the last readable one
+        if cur["kind"] in ("eq", "discriminant"):
+            label = "D" if cur["kind"] == "discriminant" else str(var)
 
         if prev is None:  # no question given: the first readable step is the start
             if is_side_line(cur):
@@ -515,10 +661,9 @@ def validate_steps(steps, question=None):
                 continue
             row.update(status="valid", note="Starting point.")
             prev = start = cur
-            prev_text = text
+            prev_text = used
             continue
 
-        same = line_ok(prev, cur, var)
         if same is None:
             row["note"] = ("Write the equation (or a, b and c) before this line so it can be checked."
                            if is_side_line(cur) else
@@ -539,16 +684,27 @@ def validate_steps(steps, question=None):
             error_before = prev_text
         else:
             status = "new_error"
-        row.update(status=status, note=_note(cur, status))
-        if not is_side_line(cur):  # side lines never become the "line before"
-            prev, prev_text = cur, text
+        row.update(status=status, note=f"{_note(cur, status)} {reading}".strip())
+        if cur.get("partial"):  # "x1 = 5": one answer; it never becomes the "line before"
+            answers += list(_meaning(cur, var))
+        elif not is_side_line(cur):  # side lines never become the "line before"
+            prev, prev_text = cur, used
+            answers = []
 
     # Final answer, judged on the last readable student step:
     #   different solutions from the question -> incorrect (whatever its form)
     #   same solutions but not yet "x = ..."   -> not_finished
     #   same solutions and "x = ..."           -> correct
+    # If it ends with "x1 = ...", "x2 = ..." lines, those answers together are judged.
     if not any(r["status"] != "unclear" for r in rows):  # no student step could be read
         final = "unclear"
+    elif answers:
+        if answers_complete(start, answers, var):
+            final = "correct"
+        elif _all_inside(FiniteSet(*answers), _meaning(start, var)):
+            final = "not_finished"  # right so far, but a solution is missing
+        else:
+            final = "incorrect"
     elif not equivalent(start, prev, var):  # None (can't compare) also counts as not correct
         final = "incorrect"
     elif not is_solved_form(prev, var):
@@ -563,5 +719,6 @@ def validate_steps(steps, question=None):
         "error_type": error_type,
         "error_before": error_before,
         "last_line": prev_text if prev is not None else None,  # where the tutor carries on from
+        "answers": [str(a) for a in answers],  # from "x1 = ...", "x2 = ..." lines at the end
         "final_answer": final,
     }
