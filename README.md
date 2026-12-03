@@ -34,6 +34,20 @@ equations (factorising, the quadratic formula, and completing the square with le
   hint level reached and whether it was solved, and shown in a **History** view.
   The profile only *stores* history: the tutor never reads it, so hints still depend
   only on the student's replies in the current session.
+- **Misconception tracker (evidence-based):** each named mistake points to a
+  misconception (e.g. sign error → "Handling negative signs"). A student is never
+  labelled from one mistake:
+
+  | Status | Rule | Confidence |
+  |---|---|---|
+  | Observed | 1 attempt ("observed once, could be a slip") | 25% |
+  | Suspected | 2+ different attempts | 60% |
+  | Confirmed | 3+ attempts, or a check question about it answered wrongly | 85%, ±5% per attempt more or fewer, max 95% |
+  | Improving | already suspected, then fixed alone (only a nudge) the last 2 times | 50% |
+
+  The **Misconceptions** view shows each one with its status, confidence and
+  clickable evidence (date, step and the wrong line). It is worked out again from the
+  saved history every time, so the history is the single source of truth.
 
 ---
 
@@ -173,8 +187,9 @@ Read one photo from the command line (this **does** call Gemini, unless it is ca
 ```
 backend/
   main.py            FastAPI routes: /api/extract, /api/check, /api/reply, /api/language, /api/status,
-                     /api/students, /api/students/{id}/history
+                     /api/students, /api/students/{id}/history, /api/students/{id}/misconceptions
   db.py              student profiles and history (SQLite, Python's built-in sqlite3)
+  misconceptions.py  misconception tracker: status rules, confidence, evidence
   llm.py             the only file that talks to Gemini (model rotation, retries, timeouts)
   extract.py         photo -> steps (prompt, JSON check, retry, cache, samples)
   validate.py        THE CORE: parse each line and check it with SymPy
@@ -203,9 +218,8 @@ use, not committed). Live tutoring sessions are kept in memory.
 
 ## Roadmap
 
-- **Misconception predictor across chapters:** learn from each student's history which
-  mistakes they tend to make (e.g. sign slips when moving terms) and warn before they
-  happen in new chapters.
+- **Misconception predictor across chapters:** use the tracked misconceptions (built:
+  see Features) to warn before the same mistakes happen in new chapters.
 - **Knowledge graph:** link each mistake to the concept underneath it (signs →
   factorising → quadratic formula), so a hint can go back to the real gap.
 - **Spaced-repetition recall:** bring back a similar question a few days after a

@@ -50,7 +50,7 @@ def test_session_stats_from_the_conversation():
         {"role": "tutor", "level": 1}, {"role": "student", "level": None},
         {"role": "tutor", "level": None},          # a check message, not a hint
     ]}
-    assert db.session_stats(state) == {"max_level": 1, "replies": 2, "solved": True}
+    assert db.session_stats(state) == {"max_level": 1, "replies": 2, "solved": True, "diagnostic_failed": False}
 
 
 def test_no_hints_means_level_minus_one():

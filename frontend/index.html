@@ -63,6 +63,7 @@
       <div class="flex overflow-hidden rounded-lg border border-navy-600 text-sm" role="group" aria-label="View">
         <button type="button" data-view="work" class="view-btn px-3 py-1.5">Workspace</button>
         <button type="button" data-view="history" class="view-btn px-3 py-1.5">History</button>
+        <button type="button" data-view="mind" class="view-btn px-3 py-1.5">Misconceptions</button>
       </div>
 
       <div class="flex overflow-hidden rounded-lg border border-navy-600 text-sm" role="group" aria-label="Language">
@@ -97,6 +98,18 @@
         <span id="historyWho" class="text-xs text-slate-400"></span>
       </div>
       <div id="historyBody"></div>
+    </div>
+  </section>
+
+  <!-- ===================== Misconceptions view ===================== -->
+  <section id="mindView" class="mx-auto hidden max-w-[1400px] px-4 py-4" aria-labelledby="mindTitle">
+    <div class="card p-4">
+      <div class="mb-1 flex items-center justify-between">
+        <h2 id="mindTitle" class="label">Misconceptions</h2>
+        <span id="mindWho" class="text-xs text-slate-400"></span>
+      </div>
+      <p class="mb-4 text-xs text-slate-400">Built only from evidence: one mistake is never enough to label a student.</p>
+      <div id="mindBody" class="grid gap-3 md:grid-cols-2"></div>
     </div>
   </section>
 
@@ -792,6 +805,7 @@ function chooseStudent(id) {
   remember("mathxray.student", id === null ? null : String(id));
   $("studentSelect").value = id === null ? "" : String(id);
   if (app.view === "history") renderHistory();
+  if (app.view === "mind") renderMisconceptions();
 }
 
 async function addStudent(name) {
@@ -812,7 +826,73 @@ function setView(view) {
   });
   $("workView").classList.toggle("hidden", view !== "work");
   $("historyView").classList.toggle("hidden", view !== "history");
+  $("mindView").classList.toggle("hidden", view !== "mind");
   if (view === "history") renderHistory();
+  if (view === "mind") renderMisconceptions();
+}
+
+const MIND_STATUS = {
+  observed:  ["Observed", "bg-slate-500/20 text-slate-300", "bg-slate-400"],
+  suspected: ["Suspected", "bg-amber-400/15 text-amber-300", "bg-amber-400"],
+  confirmed: ["Confirmed", "bg-red-500/15 text-red-300", "bg-red-400"],
+  improving: ["Improving", "bg-emerald-500/15 text-emerald-300", "bg-emerald-400"],
+};
+
+async function renderMisconceptions() {
+  const body = $("mindBody");
+  body.replaceChildren();
+  const student = app.students.find((s) => s.id === app.studentId);
+  $("mindWho").textContent = student ? student.name : "";
+  if (!student) {
+    body.append(el("p", "text-sm text-slate-400", "Pick a student (or add one) in the header to see their misconceptions."));
+    return;
+  }
+  let items;
+  try {
+    items = await api(`/api/students/${student.id}/misconceptions`);
+  } catch (err) {
+    body.append(el("p", "text-sm text-red-300", err.message));
+    return;
+  }
+  if (!items.length) {
+    body.append(el("p", "text-sm text-slate-400", "Nothing recorded yet. Misconceptions appear after mistakes are found in checked work."));
+    return;
+  }
+  items.forEach((item) => {
+    const [label, badge, bar] = MIND_STATUS[item.status];
+    const c = el("div", "rounded-lg border border-navy-700 bg-navy-950/40 p-4");
+    const head = el("div", "flex items-start justify-between gap-2");
+    head.append(el("div", "font-semibold text-white", item.name), tag(label, badge));
+    c.append(head);
+    c.append(el("p", "mt-1 text-sm text-slate-300", item.summary));
+
+    // Confidence bar
+    const conf = el("div", "mt-3");
+    const track = el("div", "h-1.5 w-full rounded-full bg-navy-700");
+    const fill = el("div", `h-1.5 rounded-full ${bar}`);
+    fill.style.width = `${item.confidence}%`;
+    track.append(fill);
+    conf.append(el("div", "mb-1 text-xs text-slate-400", `Confidence: ${item.confidence}%`), track);
+    c.append(conf);
+
+    // Evidence: click to open
+    const details = el("details", "mt-3 text-sm");
+    details.append(el("summary", "cursor-pointer text-blue-400 hover:text-blue-300", `Evidence (${item.evidence.length})`));
+    const list = el("ul", "mt-2 space-y-2");
+    item.evidence.forEach((ev) => {
+      const li = el("li", "rounded-md border border-navy-700 p-2");
+      li.append(el("div", "text-xs text-slate-400", `${ev.date} · step ${ev.step}`));
+      const line = el("div", "mt-1");
+      renderLatex(line, toLatex(ev.line || ""));
+      const q = el("div", "mt-1 text-xs text-slate-500");
+      q.textContent = `Question: ${tidy(ev.question || "")}`;
+      li.append(line, q);
+      list.append(li);
+    });
+    details.append(list);
+    c.append(details);
+    body.append(c);
+  });
 }
 
 function formatDate(iso) {

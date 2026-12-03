@@ -21,7 +21,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from backend import db
+from backend import db, misconceptions
 from backend import extract as ex
 from backend.llm import available_models, is_mock, model_list
 from backend.tutor import LEVEL_NAMES, respond, set_language, start_tutoring
@@ -205,6 +205,14 @@ def student_history(student_id: int):
     if db.get_student(student_id) is None:
         raise HTTPException(404, "That student was not found.")
     return db.history(student_id)
+
+
+@app.get("/api/students/{student_id}/misconceptions")
+def student_misconceptions(student_id: int):
+    """Worked out again from the saved history every time (see misconceptions.py)."""
+    if db.get_student(student_id) is None:
+        raise HTTPException(404, "That student was not found.")
+    return misconceptions.refresh(student_id)
 
 
 @app.exception_handler(Exception)

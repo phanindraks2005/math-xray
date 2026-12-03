@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS tutor_sessions (
     max_level   INTEGER NOT NULL,      -- highest hint level reached (0-4), -1 if no hints
     replies     INTEGER NOT NULL,      -- how many times the student answered the tutor
     solved      INTEGER NOT NULL,      -- 1 once the final answer was verified
+    diagnostic_failed INTEGER NOT NULL DEFAULT 0,  -- 1 if a level-2 check question was answered wrongly
     updated_at  TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS misconceptions (   -- filled in by the misconception tracker
@@ -69,6 +70,13 @@ def _now():
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _add_new_columns(con):
+    """A database made before Phase 8 has no diagnostic_failed column yet: add it."""
+    columns = [row["name"] for row in con.execute("PRAGMA table_info(tutor_sessions)")]
+    if "diagnostic_failed" not in columns:
+        con.execute("ALTER TABLE tutor_sessions ADD COLUMN diagnostic_failed INTEGER NOT NULL DEFAULT 0")
+
+
 @contextmanager
 def connect():
     """Open the database (creating the file and tables if needed); commit at the end."""
@@ -79,6 +87,7 @@ def connect():
     con.execute("PRAGMA foreign_keys = ON")
     try:
         con.executescript(SCHEMA)
+        _add_new_columns(con)
         with con:                        # commit on success, roll back on error
             yield con
     finally:
@@ -136,7 +145,8 @@ def session_stats(state):
     """What we keep from a tutor session: highest hint level, number of replies, solved."""
     levels = [m["level"] for m in state["messages"] if m["role"] == "tutor" and m["level"] is not None]
     replies = sum(1 for m in state["messages"] if m["role"] == "student")
-    return {"max_level": max(levels, default=-1), "replies": replies, "solved": state["phase"] == "done"}
+    return {"max_level": max(levels, default=-1), "replies": replies, "solved": state["phase"] == "done",
+            "diagnostic_failed": state.get("diagnostic_failed", False)}
 
 
 def save_tutor_session(attempt_id, state):
@@ -144,12 +154,41 @@ def save_tutor_session(attempt_id, state):
     stats = session_stats(state)
     with connect() as con:
         con.execute(
-            "INSERT INTO tutor_sessions (attempt_id, max_level, replies, solved, updated_at)"
-            " VALUES (?, ?, ?, ?, ?)"
+            "INSERT INTO tutor_sessions (attempt_id, max_level, replies, solved, diagnostic_failed, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (attempt_id) DO UPDATE SET max_level = excluded.max_level,"
-            " replies = excluded.replies, solved = excluded.solved, updated_at = excluded.updated_at",
-            (attempt_id, stats["max_level"], stats["replies"], int(stats["solved"]), _now()),
+            " replies = excluded.replies, solved = excluded.solved,"
+            " diagnostic_failed = excluded.diagnostic_failed, updated_at = excluded.updated_at",
+            (attempt_id, stats["max_level"], stats["replies"], int(stats["solved"]),
+             int(stats["diagnostic_failed"]), _now()),
         )
+
+
+def mistakes(student_id):
+    """Every attempt that had a mistake, oldest first, with what happened in its tutor session."""
+    with connect() as con:
+        rows = con.execute(
+            "SELECT a.id, a.created_at, a.question, a.steps, a.first_error_step, a.error_type,"
+            "       COALESCE(t.max_level, -1) AS max_level, COALESCE(t.solved, 0) AS solved,"
+            "       COALESCE(t.diagnostic_failed, 0) AS diagnostic_failed"
+            " FROM attempts a LEFT JOIN tutor_sessions t ON t.attempt_id = a.id"
+            " WHERE a.student_id = ? AND a.error_type IS NOT NULL ORDER BY a.id",
+            (student_id,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def save_misconceptions(student_id, items):
+    """Replace the student's stored misconceptions with a freshly worked-out list."""
+    with connect() as con:
+        con.execute("DELETE FROM misconceptions WHERE student_id = ?", (student_id,))
+        for item in items:
+            con.execute(
+                "INSERT INTO misconceptions (student_id, key, status, confidence, evidence, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (student_id, item["key"], item["status"], item["confidence"],
+                 json.dumps(item["evidence"]), _now()),
+            )
 
 
 def history(student_id):

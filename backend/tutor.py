@@ -486,6 +486,7 @@ def start_tutoring(question, steps, validation, language="en"):
         "formula_mistake": False,  # is the wrong line quadratic-formula working?
         "last_good": None,       # last checked-correct line while the student carries on
         "answers": list(validation.get("answers", [])),  # from "x1 = ..." lines so far
+        "diagnostic_failed": False,  # recorded for the history; the tutor itself never reads it
     }
     n = validation["first_error_step"]
     if n:
@@ -550,6 +551,7 @@ def _check_diagnostic(state, number):
         _say(state, _phrase(state, "diag_right", value=d["expected"], explain=explain,
                             label=state["wrong_label"]))
     else:
+        state["diagnostic_failed"] = True
         key = "diag_wrong" if d["x"] is not None else "diag_wrong_piece"
         _say(state, _phrase(state, key, x=d["x"], text=d["text"], value=d["expected"], explain=explain))
         _climb(state)
