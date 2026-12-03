@@ -24,7 +24,8 @@ Two kinds of experiment:
 from sympy import expand, latex, simplify
 
 from backend import formula
-from backend.validate import coefficients_of, is_formula_line, is_side_line, parse_step, pick_variable, tidy
+from backend.validate import (assignments, coefficients_of, equivalent, is_formula_line, is_side_line,
+                              parameters_of, parse_step, pick_variable, substitute, tidy)
 
 # Small numbers are easiest to check by hand: 1, -1, 2, -2, ..., 10, -10, then 0.
 TRY_VALUES = sorted(range(-10, 11), key=lambda v: (v == 0, abs(v), v < 0))
@@ -201,6 +202,31 @@ def _formula_lab(before, wrong, var):
         "your 2a", formula.value(r), f"2 × {_par(a)}", 2 * a, [("2a", 2 * a)])
 
 
+def _letters_lab(before, wrong, var, params):
+    """
+    Letter question: put in friendly numbers for a, b, c... where the two steps
+    disagree, then run the usual number experiment on that number version.
+    "Try a = 1, b = -8, c = 15. Your step says ... Try x = 1: ..."
+    """
+    for values in assignments(params, friendly_first=True):
+        b, w = substitute(before, values), substitute(wrong, values)
+        if b is None or w is None or b["kind"] not in ("eq", "expr") or w["kind"] != b["kind"] \
+                or equivalent(b, w, var):
+            continue  # undefined here, or the two steps happen to agree for these numbers
+        result = None
+        side = _rewritten_side(b, w)
+        if side is not None:
+            labels = (show(_side(b, side)), show(_side(w, side)))
+            result = _compare_values(b, w, side, labels, var)
+        if result is None and b["kind"] == "eq" and len(b["parts"]) == 1:
+            result = _check_solution(b, w, var)
+        if result:
+            where = ", ".join(f"{p} = {v}" for p, v in values.items())
+            result["message"] = f"Try {where}. {result['message']}"
+            return result
+    return None
+
+
 def find_counterexample(before_text, wrong_text):
     """
     Build an experiment that shows why `wrong_text` does not follow from `before_text`.
@@ -216,6 +242,11 @@ def find_counterexample(before_text, wrong_text):
     """
     before, wrong = parse_step(before_text), parse_step(wrong_text)
     var = pick_variable(before)
+
+    if parameters_of(before, var):  # a letter question like ax^2 + bx + c = 0
+        if wrong["kind"] == "formula":
+            wrong = wrong["as_eq"]
+        return _letters_lab(before, wrong, var, parameters_of(before, var) | parameters_of(wrong, var))
 
     if is_formula_line(wrong):  # quadratic-formula working: check the wrong piece
         result = _formula_lab(before, wrong, var)

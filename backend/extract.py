@@ -83,6 +83,10 @@ Rules:
   - write the discriminant like "D = b**2 - 4*a*c = 64 - 60 = 4";
   - keep x1 / x2 labels ("x1 = (8+2)/2 = 10/2 = 5"), writing x₁ as x1 and x₁,₂ as x1,2;
   - a line that starts with "=" continues the line above: keep it starting with "=".
+- General (letter) questions like ax^2 + bx + c = 0, e.g. deriving the formula by
+  completing the square: a, b, c (and k, m, n, p, q, r) are numbers. In "sympy" write
+  products with * (a*x, 4*a*c, 2*a) and put the whole bottom of a fraction in brackets:
+  b/2a on the page means b/(2*a).
 - "raw" is ALWAYS exactly what is written on the page (dots and all); only "sympy" is converted.
 - "confidence" (0 to 1): how sure you are that you read that line correctly.
   Messy, smudged or ambiguous handwriting: below 0.7. Guessing: below 0.4.

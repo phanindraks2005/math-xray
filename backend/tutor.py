@@ -27,9 +27,9 @@ from sympy import FiniteSet, Integer, Symbol, expand, simplify, sympify
 
 from backend.counterexample import find_counterexample, show
 from backend.llm import LLMError, ask_llm
-from backend.validate import (UNICODE, answers_complete, check_line, classify_mistake, continue_line,
-                              equivalent, is_formula_line, is_side_line, is_solved_form, parse_step,
-                              pick_variable, solution_set, tidy)
+from backend.validate import (PARAMETER_LETTERS, UNICODE, answers_complete, check_line, classify_mistake,
+                              continue_line, equivalent, is_formula_line, is_side_line, is_solved_form,
+                              parameters_of, parse_step, pick_variable, solution_set, tidy)
 
 log = logging.getLogger("math_xray.tutor")
 
@@ -155,8 +155,16 @@ def _var(state):
     return Symbol(state["var"])
 
 
+def _letter_question(state):
+    """Is the question written with letters, like ax^2 + bx + c = 0?"""
+    return bool(parameters_of(parse_step(state["question"]), _var(state)))
+
+
 def _true_roots(state):
-    """The real solutions of the question. Used ONLY by the leak guard, never shown."""
+    """The real solutions of the question. Used ONLY by the leak guard, never shown.
+    (A letter question has no number solutions: the guard then relies on check 3.)"""
+    if _letter_question(state):
+        return []
     solutions = solution_set(parse_step(state["question"]), _var(state))
     return list(solutions) if isinstance(solutions, FiniteSet) else []
 
@@ -288,13 +296,17 @@ def find_leak(text, state):
             written.add(_canon(step))
 
     before = parse_step(state["before"])
-    # Pieces of maths around an '=' sign: only digits, the variable, sqrt and operators.
-    maths = rf"(?:sqrt|[0-9{v}^()+\-*/.±\s])+"
+    # Pieces of maths around an '=' sign: only digits, the variable, sqrt and operators
+    # (and the letters a, b, c... in a letter question).
+    letters = v + (PARAMETER_LETTERS if _letter_question(state) else "")
+    maths = rf"(?:sqrt|[0-9{letters}^()+\-*/.±\s])+"
     for piece in re.findall(rf"{maths}={maths}", plain):
         try:
             step = parse_step(piece.strip().rstrip("."))  # a sentence's full stop is not maths
         except ValueError:
             continue
+        if step["kind"] == "formula" and letters != v:  # in a letter question the formula IS the answer
+            step = step["as_eq"]
         if step["kind"] != "eq":
             continue
         if is_solved_form(step, x):  # "x = -6 + 8" is a solution even if "2" is never written
@@ -434,6 +446,8 @@ def _set_mistake(state, before_text, wrong_text, label, error_type=None, keep_kn
     """
     x = _var(state)
     before, wrong = parse_step(before_text), parse_step(wrong_text)
+    if wrong["kind"] == "formula" and parameters_of(before, x):  # letter question: an ordinary line
+        wrong = wrong["as_eq"]
     new_type = error_type or classify_mistake(before, wrong, x)
     if keep_known_type and new_type == "unknown" and state["error_type"]:
         new_type = state["error_type"]

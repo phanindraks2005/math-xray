@@ -32,9 +32,11 @@ Quadratic-formula working is supported too (checks in formula.py):
 """
 
 import itertools
+import random
 import re
 
-from sympy import Add, FiniteSet, Mul, Poly, Pow, S, Set, Symbol, Union, expand, simplify, solveset
+from sympy import (Add, FiniteSet, Integer, Mul, Poly, Pow, Rational, S, Set, Symbol, Union, expand,
+                   preorder_traversal, simplify, solveset)
 from sympy.polys.polyerrors import PolynomialError
 
 from backend import formula
@@ -59,6 +61,13 @@ TRANSFORMS = standard_transformations + (
 # Every single letter is a plain Symbol. Without this, "x(x-5)" would be read
 # as a function call x(...) instead of x times (x-5).
 LETTERS = {c: Symbol(c) for c in "abcdefghijklmnopqrstuvwxyz"}
+
+# Letters that may stand for numbers in a general question like ax^2 + bx + c = 0.
+# x is the unknown; these are "parameters".
+PARAMETER_LETTERS = "abcdkmnpqr"
+PARAMETERS = {LETTERS[c] for c in PARAMETER_LETTERS}
+# Names kept whole; any other run of letters (like "ax") is split into a product (a*x).
+FUNCTIONS = {"sqrt", "sin", "cos", "tan"}
 
 # Handwriting / OCR often gives these unicode characters.
 # (Δ becomes δ when lower-cased; we read it as D, the discriminant.)
@@ -92,10 +101,9 @@ def _parse_expression(text, evaluate=True, pm=False):
         raise ValueError("One side of the '=' sign is empty")
     if len(text) > 100 or not ALLOWED_CHARS.match(text):
         raise ValueError(f"Could not read '{text}' (unexpected characters)")
-    # Only single letters (x, y...) or 'sqrt' are allowed as names - again for safety.
-    for word in re.findall(r"[a-z]+", text):
-        if len(word) > 1 and word != "sqrt":
-            raise ValueError(f"Could not understand '{word}'")
+    # Names: single letters, a few function names, or letters written side by side
+    # ("ax" = a*x, "4ac" = 4*a*c). Anything else is refused - again for safety.
+    text = re.sub(r"[a-z]+", _split_letters, text)
     local = LETTERS
     if pm:  # added AFTER the safety check: "pm" is our own name, not the student's
         text = text.replace("±", "+pm*")
@@ -104,6 +112,16 @@ def _parse_expression(text, evaluate=True, pm=False):
         return parse_expr(text, local_dict=local, transformations=TRANSFORMS, evaluate=evaluate)
     except Exception:
         raise ValueError(f"Could not read '{text}' as maths")
+
+
+def _split_letters(match):
+    """'ax' -> 'a*x', '4ac' -> '4a*c' (letters side by side multiply). 'sqrt' stays whole."""
+    word = match.group()
+    if len(word) == 1 or word in FUNCTIONS:
+        return word
+    if set(word) <= set("x" + PARAMETER_LETTERS):
+        return "*".join(word)
+    raise ValueError(f"Could not understand '{word}'")
 
 
 def _normalize(text):
@@ -117,24 +135,22 @@ def _normalize(text):
     # Dots as multiplication signs: a number with 2+ dots (4.1.15) can't be a decimal,
     # so it always means 4 × 1 × 15. (A single dot, like 2.1, is tried both ways: see check_line.)
     s = re.sub(r"\d+(?:\.\d+){2,}", lambda m: m.group().replace(".", "*"), s)
+    # A fraction bar under letters: "b/2a" means b/(2a), "/4a^2" means /(4a^2).
+    s = re.sub(rf"/\s*(\d+\s*[{PARAMETER_LETTERS}]+(?:\^\d+)?)(?![\w(])", r"/(\1)", s)
     # "x1,2 =", "x₁,₂ =", "x_1,2 =", "x1, x2 =" all mean "x =" (and so do "x1 =" / "x2 =")
     s = re.sub(r"\b([a-z])\s*_?\s*1\s*,\s*(?:\1\s*_?\s*)?2\s*=", r"\1 =", s)
     s = re.sub(r"\b([a-z])\s*_?\s*[12]\s*=", r"\1 =", s)
     return s
 
 
-def _letters_apart(s):
-    """'4ac' -> '4a*c' (in formula lines only: there a, b, c are separate letters)."""
-    return re.sub(r"(?<=[abc])(?=[abc])", "*", s)
-
-
 def _bracket_fraction(text):
     """
     A fraction bar written on one line: 'P ± Q / R' means the WHOLE top over the
-    WHOLE bottom, (P ± Q)/(R). Only applies when the ± is outside any brackets
-    and a '/' comes after it; '(8 ± 2)/2' is left alone.
+    WHOLE bottom, (P ± Q)/(R). Only applies when the ± is outside any brackets,
+    a '/' comes after it, and none comes before it. So '(8 ± 2)/2' and
+    '-b/(2a) ± sqrt(d)/(2a)' (two separate fractions) are left alone.
     """
-    depth, pm_seen, slash = 0, False, None
+    depth, pm_seen, slash, slash_before = 0, False, None, False
     for i, ch in enumerate(text):
         if ch == "(":
             depth += 1
@@ -142,9 +158,12 @@ def _bracket_fraction(text):
             depth -= 1
         elif depth == 0 and ch == "±":
             pm_seen = True
-        elif depth == 0 and ch == "/" and pm_seen:
-            slash = i
-    if slash is None:
+        elif depth == 0 and ch == "/":
+            if pm_seen:
+                slash = i
+            else:
+                slash_before = True
+    if slash is None or slash_before:
         return text
     return f"({text[:slash].strip()})/({text[slash + 1:].strip()})"
 
@@ -179,17 +198,23 @@ def _coefficient_line(match):
 
 
 def _formula_statement(s):
-    """'x = (-b ± sqrt(b^2 - 4ac))/(2a)' -> is it the correct formula?"""
-    s = _letters_apart(s)
-    rhs = _bracket_fraction(s.partition("=")[2])
-    rhs = re.sub(r"/\s*(\d*\s*a)\b", r"/(\1)", rhs)  # "/2a" means "/(2a)"
-    plus, minus = _parse_expression(rhs.replace("±", "+")), _parse_expression(rhs.replace("±", "-"))
-    return {"kind": "formula", "correct": formula.formula_is_correct(plus, minus)}
+    """
+    'x = (-b ± sqrt(b^2 - 4ac))/(2a)' -> is it the correct formula?
+    In a NUMBER question this line is a side line (status "given"). In a LETTER
+    question (ax^2 + bx + c = 0) it is the final answer, so the ordinary
+    equation is kept too, in "as_eq".
+    """
+    lhs, _, rhs = s.partition("=")
+    as_eq = {"kind": "eq", "parts": []}
+    plus, minus = _with_pm(rhs, as_eq)
+    left = _parse_expression(lhs)
+    as_eq["parts"] = [(left, plus), (left, minus)]
+    return {"kind": "formula", "correct": formula.formula_is_correct(plus, minus), "as_eq": as_eq}
 
 
 def _discriminant_line(s):
     """'D = b^2 - 4ac = 64 - 60 = 4' -> its pieces after the label, kept unevaluated."""
-    pieces = [p for p in _letters_apart(s).split("=")[1:] if p.strip()]
+    pieces = [p for p in s.split("=")[1:] if p.strip()]
     if not pieces:
         raise ValueError("Write what D is equal to")
     exprs = [_parse_expression(p, evaluate=False) for p in pieces]
@@ -238,7 +263,7 @@ def parse_step(text):
         exprs = [e for p in pieces for e in _with_pm(p, step)]
         if len(exprs) == 1 and exprs[0].free_symbols:  # a plain expression being rewritten
             return {"kind": "expr", "expr": exprs[0]}
-        if any(e.free_symbols for e in exprs):
+        if any(e.free_symbols - PARAMETERS for e in exprs):  # values may contain a, b, c...
             raise ValueError("Write each answer as 'x = ...'")
         return {"kind": "values", "values": exprs, **({"pm_expr": step["pm_expr"]} if "pm_expr" in step else {})}
 
@@ -271,20 +296,30 @@ def _is_single_root_line(text):
 
 
 def _free_symbols(step):
-    """All letters (unknowns) used in a parsed step."""
+    """All letters used in a parsed step (the unknown and any parameters a, b, c...)."""
     if step["kind"] == "expr":
         return step["expr"].free_symbols
-    if step["kind"] != "eq":  # values, formula, discriminant: no unknown to solve for
+    if step["kind"] == "values":
+        return set().union(*[v.free_symbols for v in step["values"]])
+    if step["kind"] != "eq":  # formula, discriminant: checked separately
         return set()
     return set().union(*[(lhs - rhs).free_symbols for lhs, rhs in step["parts"]])
 
 
 def pick_variable(step):
-    """The unknown we solve for (usually x). Only one unknown is supported."""
+    """The unknown we solve for: x if it is there, else the one non-parameter letter."""
     symbols = _free_symbols(step)
-    if len(symbols) > 1:
+    if LETTERS["x"] in symbols or not symbols:
+        return LETTERS["x"]
+    unknowns = symbols - PARAMETERS
+    if len(unknowns) > 1 or (not unknowns and len(symbols) > 1):
         raise ValueError("Only equations with one unknown are supported")
-    return symbols.pop() if symbols else Symbol("x")
+    return (unknowns or symbols).pop()
+
+
+def parameters_of(step, var):
+    """The parameter letters (a, b, c, ...) used in a step: empty for a number question."""
+    return _free_symbols(step) - {var}
 
 
 # ---------------------------------------------------------------------------
@@ -331,7 +366,83 @@ def equivalent(prev, cur, var):
     sets = ("eq", "values")
     if not (prev["kind"] == cur["kind"] == "expr" or (prev["kind"] in sets and cur["kind"] in sets)):
         return None
-    return _same_meaning(_meaning(prev, var), _meaning(cur, var))
+    return _relation(prev, cur, var)
+
+
+# ---------------------------------------------------------------------------
+# Letter questions (ax^2 + bx + c = 0): compare by putting in numbers
+# ---------------------------------------------------------------------------
+# Solving with letters in general is slow and messy for SymPy. Instead we put in
+# 5 sets of random numbers for a, b, c, ... and compare the two steps as number
+# problems each time. If the steps agree for all 5, they are equivalent. The
+# random generator has a fixed seed, so the result is the same every run.
+
+CHECKS = 5
+SEED = 2024
+SMALL = [n for n in range(-9, 10) if n != 0]
+FRIENDLY = [{"a": 1, "b": -8, "c": 15}, {"a": 2, "b": -7, "c": 3}, {"a": -1, "b": 3, "c": 4}]
+
+
+def assignments(params, friendly_first=False):
+    """
+    Values to put in for the letters: never 0 (so dividing by a is allowed), and
+    b^2 - 4ac > 0 when a, b, c are all there (two real solutions).
+    friendly_first: start with easy whole numbers, for showing to students.
+    """
+    names = sorted(params, key=str)
+    rng = random.Random(SEED)
+    candidates = [{p: Integer(f.get(str(p), 2)) for p in names} for f in FRIENDLY] if friendly_first else []
+    candidates += [{p: Rational(rng.choice(SMALL), rng.choice([1, 1, 2])) for p in names} for _ in range(40)]
+    for values in candidates:
+        a, b, c = (values.get(LETTERS[n]) for n in "abc")
+        if None not in (a, b, c) and b**2 - 4 * a * c <= 0:
+            continue
+        yield values
+
+
+def substitute(step, values):
+    """The step with numbers put in for the letters, or None if that divides by zero."""
+    def put(e):
+        e = e.subs(values)
+        return None if e.has(S.ComplexInfinity, S.NaN) else e
+
+    if step["kind"] == "expr":
+        e = put(step["expr"])
+        return None if e is None else {**step, "expr": e}
+    if step["kind"] == "values":
+        vals = [put(v) for v in step["values"]]
+        return None if None in vals else {**step, "values": vals}
+    if step["kind"] == "eq":
+        parts = [(put(l), put(r)) for l, r in step["parts"]]
+        return None if any(None in p for p in parts) else {**step, "parts": parts}
+    return step
+
+
+def _relation(before, step, var, inside=False, checks=CHECKS):
+    """
+    inside=False: do `before` and `step` have the same solutions?
+    inside=True:  is every solution of `step` one of the solutions of `before`?
+    With letters (a, b, c...) this is checked for `checks` sets of numbers.
+    Returns True / False, or None if no set of numbers could be used.
+    """
+    def compare(b, s):
+        mb, ms = _meaning(b, var), _meaning(s, var)
+        return _all_inside(ms, mb) if inside else _same_meaning(mb, ms)
+
+    params = parameters_of(before, var) | parameters_of(step, var)
+    if not params:
+        return compare(before, step)
+    done = 0
+    for values in assignments(params):
+        b, s = substitute(before, values), substitute(step, values)
+        if b is None or s is None:
+            continue  # these numbers divide by zero somewhere: try the next ones
+        if not compare(b, s):
+            return False
+        done += 1
+        if done == checks:
+            return True
+    return True if done else None
 
 
 def is_side_line(step):
@@ -374,7 +485,7 @@ def line_ok(before, step, var):
     if step.get("partial"):  # "x1 = 5": must be ONE of the solutions of the line before
         if before["kind"] not in ("eq", "values"):
             return None
-        return _all_inside(_meaning(step, var), _meaning(before, var))
+        return _relation(before, step, var, inside=True)
     return equivalent(before, step, var)
 
 
@@ -387,7 +498,24 @@ def _all_inside(some, solutions):
 
 def answers_complete(question, values, var):
     """Do the answers given on separate lines (x1 = ..., x2 = ...) make up ALL the solutions?"""
-    return _same_meaning(FiniteSet(*values), _meaning(question, var))
+    return bool(_relation(question, {"kind": "values", "values": list(values)}, var))
+
+
+def answers_inside(question, values, var):
+    """Are the answers given on separate lines all real solutions (maybe not all of them)?"""
+    return bool(_relation(question, {"kind": "values", "values": list(values)}, var, inside=True))
+
+
+def divides_by(step):
+    """Parameter letters that appear in a denominator, e.g. {a} for 'bx/a'."""
+    exprs = [e for pair in step.get("parts", []) for e in pair] + step.get("values", []) + \
+            ([step["expr"]] if step["kind"] == "expr" else [])
+    found = set()
+    for e in exprs:
+        for node in preorder_traversal(e):
+            if node.is_Pow and node.exp.is_negative:
+                found |= node.base.free_symbols & PARAMETERS
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -424,8 +552,17 @@ def continue_line(text, label):
 
 
 def _check_letters(step, var):
-    if not _free_symbols(step) <= {var}:
-        raise ValueError(f"This step uses letters other than {var}")
+    if not _free_symbols(step) <= {var} | PARAMETERS:
+        raise ValueError(f"This step uses letters other than {var} (and a, b, c, k, m, n, p, q, r)")
+
+
+def _read(text, before, var):
+    """parse_step, but in a LETTER question the formula line is an ordinary step (the answer)."""
+    step = parse_step(text)
+    if step["kind"] == "formula" and before is not None and parameters_of(before, var):
+        step = step["as_eq"]
+    _check_letters(step, var)
+    return step
 
 
 def check_line(before, text, var):
@@ -436,14 +573,12 @@ def check_line(before, text, var):
     Returns (step, ok, text_used, note): ok is True / False / None (can't tell),
     note says which reading was used (or ""). Raises ValueError if the line can't be read.
     """
-    step = parse_step(text)
-    _check_letters(step, var)
+    step = _read(text, before, var)
     ok = line_ok(before, step, var)
     if ok is False:
         for variant, note in other_readings(text):
             try:
-                other = parse_step(variant)
-                _check_letters(other, var)
+                other = _read(variant, before, var)
             except ValueError:
                 continue
             if line_ok(before, other, var):
@@ -452,12 +587,15 @@ def check_line(before, text, var):
 
 
 def is_solved_form(step, var):
-    """True for final answers like 'x = 2 or x = 3' (x on one side, a number on the other).
-    A line with ± ('x = (8 ± 2)/2') is not a final answer yet: the values still need working out."""
-    if step["kind"] != "eq" or step.get("has_pm"):
+    """True for final answers like 'x = 2 or x = 3' (x on one side, no x on the other).
+    A line with ± and only numbers ('x = (8 ± 2)/2') is not a final answer yet: the values
+    still need working out. With letters ('x = (-b ± sqrt(b^2 - 4ac))/(2a)') it is."""
+    if step["kind"] != "eq":
+        return False
+    if step.get("has_pm") and not any(rhs.free_symbols - {var} for _, rhs in step["parts"]):
         return False
     return all(
-        (lhs == var and not rhs.free_symbols) or (rhs == var and not lhs.free_symbols)
+        (lhs == var and var not in rhs.free_symbols) or (rhs == var and var not in lhs.free_symbols)
         for lhs, rhs in step["parts"]
     )
 
@@ -547,6 +685,20 @@ def classify_error(prev, wrong, var):
     return "unknown"
 
 
+def _classify_with_letters(before, wrong, var):
+    """
+    A mistake in a letter question: is it ONE sign flip (e.g. +4ac instead of -4ac)?
+    Each candidate is tested with 1 set of numbers first (fast), then confirmed with 5.
+    Otherwise 'unknown' (the LLM may then suggest a misconception).
+    """
+    if wrong["kind"] not in ("eq", "expr"):
+        return "unknown"
+    for variant in _step_variants(wrong, _flip_sign):
+        if _relation(before, variant, var, checks=1) and _relation(before, variant, var):
+            return "sign_error"
+    return "unknown"
+
+
 def classify_mistake(before, wrong, var):
     """
     Name ANY mistake, including quadratic-formula ones:
@@ -561,6 +713,8 @@ def classify_mistake(before, wrong, var):
         return "formula_error"
     if wrong.get("chain_ok") is False:  # "(8+2)/2 = 12/2": a calculation inside the line went wrong
         return "arithmetic_error"
+    if parameters_of(before, var) | parameters_of(wrong, var):
+        return _classify_with_letters(before, wrong, var)
     coeffs = coefficients_of(before, var)
     if wrong["kind"] == "discriminant":
         piece = formula.bad_discriminant_piece(wrong["pieces"], coeffs) if coeffs else None
@@ -684,9 +838,12 @@ def validate_steps(steps, question=None):
             error_before = prev_text
         else:
             status = "new_error"
-        row.update(status=status, note=f"{_note(cur, status)} {reading}".strip())
+        # Dividing by a letter is allowed (a can't be 0 in a quadratic), but we say so.
+        assumed = sorted(str(p) for p in divides_by(cur) - divides_by(prev))
+        assumption = f"(Assumes {', '.join(assumed)} ≠ 0.)" if assumed and same else ""
+        row.update(status=status, note=" ".join(t for t in (_note(cur, status), reading, assumption) if t))
         if cur.get("partial"):  # "x1 = 5": one answer; it never becomes the "line before"
-            answers += list(_meaning(cur, var))
+            answers += [rhs for _, rhs in cur["parts"]]
         elif not is_side_line(cur):  # side lines never become the "line before"
             prev, prev_text = cur, used
             answers = []
@@ -701,7 +858,7 @@ def validate_steps(steps, question=None):
     elif answers:
         if answers_complete(start, answers, var):
             final = "correct"
-        elif _all_inside(FiniteSet(*answers), _meaning(start, var)):
+        elif answers_inside(start, answers, var):
             final = "not_finished"  # right so far, but a solution is missing
         else:
             final = "incorrect"
