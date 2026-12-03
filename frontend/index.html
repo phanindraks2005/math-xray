@@ -13,50 +13,63 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Open+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 
   <script>
-    // Design system (UI/UX Pro Max: "Minimalism & Swiss Style", dark).
-    // Every colour is defined ONCE here; the page only uses these names.
+    // Design: "X-ray film / teacher's notebook": calm, precise, technical.
+    // Every colour is defined ONCE here and the page only uses these names.
+    // Colour is used only for meaning. The one accent (cyan) is only for primary
+    // buttons, focus rings, the active tab and links.
     tailwind.config = {
       theme: {
         extend: {
           colors: {
-            navy: {
-              950: "#0B1120",  // inset fields (darkest)
-              900: "#0F172A",  // page background
-              850: "#111827",  // cards
-              800: "#1E293B",  // muted surfaces, hover
-              700: "#334155",  // borders
-              600: "#475569",  // strong borders
-            },
-            primary: { DEFAULT: "#2563EB", hover: "#3B82F6" },  // learning blue
+            ink: "#0B0F17",      // page background, input fields
+            panel: "#121823",    // panels
+            raised: "#182030",   // raised surfaces, hover
+            line: "#243044",     // borders and dividers
+            fg: "#E8ECF2",       // text
+            muted: "#9AA5B8",    // secondary text (7:1 on panel)
+            accent: { DEFAULT: "#4FD1C5", hover: "#7ADDD4" },
+            ok: "#4ADE80",       // correct
+            bad: "#F87171",      // first error, mistakes
+            carry: "#FBBF24",    // carried forward, at risk, caution
+            info: "#93A3B8",     // given lines, notices
+            unclear: "#6B7280",  // could not read: borders only (too dark for text)
           },
           fontFamily: {
-            heading: ["Poppins", "system-ui", "sans-serif"],
-            sans: ["Open Sans", "system-ui", "sans-serif"],
-            mono: ["JetBrains Mono", "ui-monospace", "monospace"],
+            sans: ["IBM Plex Sans", "system-ui", "sans-serif"],
+            mono: ["IBM Plex Mono", "ui-monospace", "monospace"],
           },
         },
       },
     };
   </script>
-  <style>
-    body { background: #0F172A; }
-    .card { background: #111827; border: 1px solid #334155; border-radius: 0.75rem; }
-    .label { font-family: Poppins, system-ui, sans-serif; font-size: 12px; letter-spacing: 0.06em;
-             text-transform: uppercase; color: #CBD5E1; font-weight: 600; }
+  <style type="text/tailwindcss">
+    body { @apply bg-ink; }
+    .card { @apply rounded-md border border-line bg-panel; }
+    /* Section labels: left-aligned, small caps, muted */
+    .label { @apply text-base font-semibold text-muted; font-variant-caps: all-small-caps; letter-spacing: 0.04em; }
+    /* Buttons: one height (40px), 6px corners, no gradients, glows or shadows */
+    .btn { @apply inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-4 text-sm transition-colors duration-150; }
+    .btn-primary { @apply bg-accent font-semibold text-ink hover:bg-accent-hover disabled:bg-line disabled:text-muted; }
+    .btn-secondary { @apply border border-line text-fg hover:border-accent; }
+    .btn-ghost { @apply px-2 text-muted hover:text-fg; }
+    .btn-danger { @apply px-2 text-muted hover:text-bad; }
+    /* Text fields and drop-downs */
+    .field { @apply h-10 rounded-md border border-line bg-ink px-3 text-sm text-fg placeholder:text-muted; }
+    .pick { @apply h-10 rounded-md border border-line bg-panel px-3 text-sm text-fg transition-colors hover:border-accent; }
     .katex { font-size: 1.05em; }
     .msg { white-space: pre-line; line-height: 1.65; }
     /* Tutor messages: Latin letters from the UI font, other scripts from the language's Noto font */
-    .msg { font-family: "Open Sans", var(--script-font, "Open Sans"), system-ui, sans-serif; }
+    .msg { font-family: "IBM Plex Sans", var(--script-font, "IBM Plex Sans"), system-ui, sans-serif; }
     /* Visible keyboard focus on every control (never removed) */
-    :focus-visible { outline: 2px solid #3B82F6; outline-offset: 2px; border-radius: 6px; }
+    :focus-visible { outline: 2px solid theme("colors.accent.DEFAULT"); outline-offset: 2px; }
     button, select, summary, label[for] { cursor: pointer; touch-action: manipulation; }
     button:disabled { cursor: not-allowed; }
     /* Skip link: hidden until focused with the keyboard */
-    .skip-link { position: absolute; left: 1rem; top: -4rem; z-index: 60; padding: 0.5rem 1rem;
-                 background: #2563EB; color: #fff; border-radius: 0.5rem; }
+    .skip-link { @apply absolute left-4 z-[60] rounded-md bg-accent px-4 py-2 font-semibold text-ink; top: -4rem; }
     .skip-link:focus { top: 0.75rem; }
     /* Respect "reduce motion": no transitions, slow spinner */
     @media (prefers-reduced-motion: reduce) {
@@ -66,41 +79,41 @@
   </style>
 </head>
 
-<body class="min-h-screen font-sans text-slate-200 antialiased">
+<body class="min-h-screen font-sans text-fg antialiased">
   <a href="#views" class="skip-link">Skip to main content</a>
 
   <!-- ===================== Header ===================== -->
-  <header class="border-b border-navy-700 bg-navy-900/95 lg:sticky lg:top-0 lg:z-40 lg:backdrop-blur">
+  <header class="border-b border-line bg-ink lg:sticky lg:top-0 lg:z-40">
     <div class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-3 px-4 pt-3">
       <div class="mr-auto flex items-center gap-3">
-        <span class="grid h-10 w-10 place-items-center rounded-lg bg-primary text-white" aria-hidden="true">
+        <span class="grid h-10 w-10 place-items-center rounded-md border border-line text-fg" aria-hidden="true">
           <svg data-icon="scan" class="h-6 w-6"></svg>
         </span>
         <div>
-          <h1 class="font-heading text-lg font-semibold leading-tight text-white">Math X-Ray</h1>
-          <p class="text-xs text-slate-400">Find the first broken step. Fix it yourself.</p>
+          <h1 class="text-lg font-semibold leading-tight text-fg">Math X-Ray</h1>
+          <p class="text-xs text-muted">Find the first broken step. Fix it yourself.</p>
         </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <span id="modePill" class="rounded-full border border-navy-600 px-3 py-1 text-xs text-slate-300">Connecting...</span>
+        <span id="modePill" class="text-xs text-muted">Connecting...</span>
 
         <!-- Student picker: just a name, no login. Only used to keep a history. -->
         <label class="sr-only" for="studentSelect">Student</label>
-        <select id="studentSelect" class="h-10 rounded-lg border border-navy-600 bg-navy-850 px-3 text-sm text-slate-200 transition-colors hover:border-slate-400">
+        <select id="studentSelect" class="pick">
           <option value="">Guest (no history)</option>
         </select>
         <button id="addStudentBtn" type="button"
-                class="inline-flex h-10 items-center gap-1.5 rounded-lg border border-navy-600 px-3 text-sm text-slate-200 transition-colors duration-150 hover:bg-navy-800">
+                class="btn btn-secondary px-3">
           <svg data-icon="user-plus" class="h-4 w-4"></svg>Add student
         </button>
 
         <!-- Tutor language (from backend/languages.json). UI labels always stay English. -->
         <label class="sr-only" for="languageSelect">Hint language</label>
-        <select id="languageSelect" class="h-10 rounded-lg border border-navy-600 bg-navy-850 px-3 text-sm text-slate-200 transition-colors hover:border-slate-400">
+        <select id="languageSelect" class="h-10 rounded-md border border-line bg-ink px-3 text-sm text-fg transition-colors duration-150 hover:border-accent">
           <option value="en">English</option>
         </select>
-        <span id="languageBeta" class="hidden text-xs text-slate-400" title="Not yet reviewed by a native speaker">beta</span>
+        <span id="languageBeta" class="hidden text-xs text-muted" title="Not yet reviewed by a native speaker">beta</span>
       </div>
     </div>
 
@@ -123,11 +136,11 @@
 
   <!-- Add a student (shown when "Add student" is pressed) -->
   <form id="addStudentForm" class="mx-auto hidden max-w-[1400px] flex-wrap items-center gap-2 px-4 pt-4">
-    <label for="newStudentName" class="text-sm text-slate-200">New student's name</label>
+    <label for="newStudentName" class="text-sm text-fg">New student's name</label>
     <input id="newStudentName" maxlength="40" autocomplete="off"
-           class="h-10 w-56 rounded-lg border border-navy-700 bg-navy-950 px-3 text-sm">
-    <button type="submit" class="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary-hover">Save</button>
-    <button type="button" id="cancelAddStudent" class="h-10 px-3 text-sm text-slate-300 transition-colors hover:text-white">Cancel</button>
+           class="field w-56">
+    <button type="submit" class="btn btn-primary">Save</button>
+    <button type="button" id="cancelAddStudent" class="btn btn-ghost">Cancel</button>
   </form>
 
   <!-- ===================== Banners (samples, template hints, errors) ===================== -->
@@ -140,7 +153,7 @@
     <div class="card p-5">
       <div class="mb-4 flex items-center justify-between">
         <h2 id="historyTitle" class="label">History</h2>
-        <span id="historyWho" class="text-sm text-slate-300"></span>
+        <span id="historyWho" class="text-sm text-fg"></span>
       </div>
       <div id="historyBody"></div>
     </div>
@@ -151,10 +164,10 @@
     <div class="card p-5">
       <div class="mb-1 flex items-center justify-between">
         <h2 id="mindTitle" class="label">Misconceptions</h2>
-        <span id="mindWho" class="text-sm text-slate-300"></span>
+        <span id="mindWho" class="text-sm text-fg"></span>
       </div>
-      <p class="mb-5 text-sm text-slate-400">Built only from evidence: one mistake is never enough to label a student.</p>
-      <div id="mindBody" class="grid gap-4 md:grid-cols-2"></div>
+      <p class="mb-5 text-sm text-muted">Built only from evidence: one mistake is never enough to label a student.</p>
+      <div id="mindBody" class="grid gap-x-8 md:grid-cols-2"></div>
     </div>
   </section>
 
@@ -163,19 +176,19 @@
     <div class="card p-5">
       <div class="mb-1 flex items-center justify-between">
         <h2 id="mapTitle" class="label">Concept map</h2>
-        <span id="mapWho" class="text-sm text-slate-300"></span>
+        <span id="mapWho" class="text-sm text-fg"></span>
       </div>
-      <p class="mb-3 text-sm text-slate-400">An arrow from A to B means B builds on A, so trouble with A can show up in B.</p>
+      <p class="mb-3 text-sm text-muted">An arrow from A to B means B builds on A, so trouble with A can show up in B.</p>
       <div id="mapLegend" class="mb-3 flex flex-wrap gap-2"></div>
       <div class="overflow-x-auto"><div id="mapDrawing" class="min-w-[720px]"></div></div>
     </div>
     <div class="card p-5">
       <div class="mb-1 flex items-center gap-2">
         <h2 class="label">Predictions</h2>
-        <span class="rounded-full border border-amber-400/50 px-2 py-0.5 text-xs font-semibold text-amber-300">Hypothesis, not a result</span>
+        <span class="text-xs text-carry">Hypothesis, not a result</span>
       </div>
-      <p class="mb-4 text-sm text-slate-400">Where a suspected or confirmed misconception may show up next. A short check question tells you if it really does.</p>
-      <div id="mapPredictions" class="grid gap-4 md:grid-cols-2"></div>
+      <p class="mb-4 text-sm text-muted">Where a suspected or confirmed misconception may show up next. A short check question tells you if it really does.</p>
+      <div id="mapPredictions" class="grid gap-x-8 md:grid-cols-2"></div>
     </div>
   </section>
 
@@ -186,14 +199,14 @@
     <section id="recallCard" class="card hidden p-5 lg:col-span-12" aria-labelledby="recallTitle">
       <div class="mb-1 flex items-center justify-between gap-2">
         <h2 id="recallTitle" class="label">Warm-up</h2>
-        <button id="recallSkip" type="button" class="h-9 rounded-lg px-3 text-sm text-slate-400 transition-colors hover:text-slate-200">Skip for today</button>
+        <button id="recallSkip" type="button" class="btn btn-ghost">Skip for today</button>
       </div>
-      <p class="mb-3 text-sm text-slate-400">One quick question from before, to keep it fresh.</p>
+      <p class="mb-3 text-sm text-muted">One quick question from before, to keep it fresh.</p>
       <form id="recallForm">
-        <label for="recallAnswer" id="recallQuestion" class="block text-base text-slate-100"></label>
+        <label for="recallAnswer" id="recallQuestion" class="block text-base text-fg"></label>
         <div id="recallRow" class="mt-2 flex max-w-xl gap-2">
-          <input id="recallAnswer" class="h-10 min-w-0 flex-1 rounded-lg border border-navy-700 bg-navy-900 px-3 font-mono text-sm" spellcheck="false" autocomplete="off">
-          <button type="submit" class="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary-hover">Check</button>
+          <input id="recallAnswer" class="field min-w-0 flex-1 font-mono" spellcheck="false" autocomplete="off">
+          <button type="submit" class="btn btn-primary">Check</button>
         </div>
         <p id="recallMessage" class="mt-2 text-sm" aria-live="polite"></p>
       </form>
@@ -203,21 +216,21 @@
     <section class="card min-w-0 p-5 lg:col-span-3" aria-labelledby="photoTitle">
       <h2 id="photoTitle" class="label mb-3">Photo</h2>
       <label id="dropZone" for="photoInput"
-             class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-navy-600 bg-navy-950 px-4 py-7 text-center transition-colors duration-150 hover:border-primary-hover">
-        <svg data-icon="upload" class="h-7 w-7 text-blue-400"></svg>
-        <span class="text-sm font-semibold text-slate-100">Upload a photo of your working</span>
-        <span class="text-xs text-slate-400">Drag, drop or paste (Ctrl+V)</span>
-        <span class="text-xs text-slate-400">JPG, PNG, WEBP or HEIC, up to 10 MB</span>
+             class="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-line bg-ink px-4 py-7 text-center transition-colors duration-150 hover:border-accent">
+        <svg data-icon="upload" class="h-7 w-7 text-muted"></svg>
+        <span class="text-sm font-semibold text-fg">Upload a photo of your working</span>
+        <span class="text-xs text-muted">Drag, drop or paste (Ctrl+V)</span>
+        <span class="text-xs text-muted">JPG, PNG, WEBP or HEIC, up to 10 MB</span>
       </label>
       <input id="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" class="sr-only">
 
-      <label for="sampleSelect" class="mt-4 block text-xs font-semibold text-slate-300">Or try a saved example</label>
-      <select id="sampleSelect" class="mt-1 h-10 w-full rounded-lg border border-navy-600 bg-navy-850 px-3 text-sm text-slate-200 transition-colors hover:border-slate-400">
+      <label for="sampleSelect" class="mt-4 block text-xs font-semibold text-fg">Or try a saved example</label>
+      <select id="sampleSelect" class="pick mt-1 w-full">
         <option value="" selected disabled>Choose an example</option>
       </select>
 
       <div id="photoBox" class="mt-4"></div>
-      <p id="readBy" class="mt-2 text-xs text-slate-400"></p>
+      <p id="readBy" class="mt-2 text-xs text-muted"></p>
     </section>
 
     <!-- Middle: the steps -->
@@ -227,57 +240,57 @@
         <span id="finalPill"></span>
       </div>
 
-      <div id="emptySteps" class="rounded-lg border border-navy-700 bg-navy-950 p-4 text-sm text-slate-300">
+      <div id="emptySteps" class="text-sm text-muted">
         Upload a photo or choose an example. The lines we read will appear here so you can check them.
       </div>
 
       <div id="stepsArea" class="hidden">
-        <label for="questionInput" class="text-xs font-semibold text-slate-300">Question</label>
-        <input id="questionInput" class="mt-1 h-10 w-full rounded-lg border border-navy-700 bg-navy-950 px-3 font-mono text-sm" spellcheck="false"
+        <label for="questionInput" class="text-xs font-semibold text-fg">Question</label>
+        <input id="questionInput" class="field mt-1 w-full font-mono" spellcheck="false"
                placeholder="e.g. x^2 - 8x + 15 = 0">
-        <div id="questionPreview" class="mt-1 min-h-[1.5rem] text-slate-300"></div>
+        <div id="questionPreview" class="mt-1 min-h-[1.5rem] text-fg"></div>
 
-        <div id="stepsList" class="mt-4 space-y-2"></div>
+        <div id="stepsList" class="mt-4 divide-y divide-line border-y border-line"></div>
 
-        <button id="addStep" type="button" class="mt-2 inline-flex min-h-[40px] items-center gap-1.5 text-sm font-semibold text-blue-400 transition-colors hover:text-blue-300">
+        <button id="addStep" type="button" class="btn btn-secondary mt-3 px-3">
           <svg data-icon="plus" class="h-4 w-4"></svg>Add a step
         </button>
-        <p class="mt-1 text-xs text-slate-400">Typing tips: x^2 for x², +- for ±, sqrt(64 - 60) for a square root, "x = 5 or x = 3" for two answers.</p>
+        <p class="mt-1 text-xs text-muted">Typing tips: x^2 for x², +- for ±, sqrt(64 - 60) for a square root, "x = 5 or x = 3" for two answers.</p>
 
-        <div class="mt-4 border-t border-navy-700 pt-4">
+        <div class="mt-4 border-t border-line pt-4">
           <button id="checkBtn" type="button"
-                  class="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-primary-hover disabled:bg-navy-800 disabled:text-slate-400">
+                  class="btn btn-primary w-full">
             <svg data-icon="check" class="h-4 w-4"></svg>Check my working
           </button>
-          <p id="checkHelp" class="mt-2 text-center text-xs text-slate-400"></p>
+          <p id="checkHelp" class="mt-2 text-center text-xs text-muted"></p>
         </div>
       </div>
     </section>
 
     <!-- Right: the analysis and the tutor -->
     <section class="min-w-0 space-y-4 lg:col-span-5" aria-label="Analysis">
-      <div id="analysisEmpty" class="card p-5 text-sm text-slate-300">
+      <div id="analysisEmpty" class="card p-5 text-sm text-fg">
         <h2 class="label mb-4">How it works</h2>
-        <ol class="space-y-4">
-          <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-navy-800 font-heading text-sm font-semibold text-white">1</span>
+        <ol class="space-y-3">
+          <li class="flex gap-3"><span class="w-4 shrink-0 font-mono text-sm text-muted">1</span>
             <span>Upload your working, or choose an example.</span></li>
-          <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-navy-800 font-heading text-sm font-semibold text-white">2</span>
-            <span>Check the lines we read, then press <strong class="text-white">Check my working</strong>.</span></li>
-          <li class="flex gap-3"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-navy-800 font-heading text-sm font-semibold text-white">3</span>
+          <li class="flex gap-3"><span class="w-4 shrink-0 font-mono text-sm text-muted">2</span>
+            <span>Check the lines we read, then press <strong class="text-fg">Check my working</strong>.</span></li>
+          <li class="flex gap-3"><span class="w-4 shrink-0 font-mono text-sm text-muted">3</span>
             <span>A computer algebra system (SymPy) finds the first broken step. Hints help you fix it yourself. The answer is never given away.</span></li>
         </ol>
       </div>
-      <div id="analysis" class="hidden space-y-4"></div>
+      <div id="analysis" class="card hidden divide-y divide-line"></div>
     </section>
   </main>
 
   </div>
 
   <!-- ===================== Loading overlay ===================== -->
-  <div id="loading" class="fixed inset-0 z-50 hidden items-center justify-center bg-navy-950/70 backdrop-blur-sm" role="status" aria-live="assertive">
-    <div class="flex items-center gap-3 rounded-xl border border-navy-600 bg-navy-850 px-5 py-4 shadow-lg">
-      <span class="h-5 w-5 animate-spin rounded-full border-2 border-blue-400 border-t-transparent" aria-hidden="true"></span>
-      <span id="loadingText" class="text-sm text-slate-100">Working...</span>
+  <div id="loading" class="fixed inset-0 z-50 hidden items-center justify-center bg-ink/80" role="status" aria-live="assertive">
+    <div class="flex items-center gap-3 rounded-md border border-line bg-panel px-5 py-4">
+      <span class="h-5 w-5 animate-spin rounded-full border-2 border-muted border-t-transparent" aria-hidden="true"></span>
+      <span id="loadingText" class="text-sm text-fg">Working...</span>
     </div>
   </div>
 
@@ -351,18 +364,18 @@ function icon(name, cls = "h-3.5 w-3.5") {
 
 // Words shown for each status / error type.
 const STATUS = {
-  valid:       { label: "Correct",         icon: "check", row: "border-l-emerald-500",                                badge: "bg-emerald-500/15 text-emerald-300" },
-  given:       { label: "Given",           icon: "info",  row: "border-l-sky-400",                                    badge: "bg-sky-400/15 text-sky-300" },
-  first_error: { label: "First error",     icon: "x",     row: "border-l-red-500 bg-red-500/10 ring-1 ring-red-500/70", badge: "bg-red-500 text-white" },
-  carried:     { label: "Carried forward", icon: "arrow", row: "border-l-amber-400",                                  badge: "bg-amber-400/15 text-amber-300" },
-  new_error:   { label: "Another error",   icon: "x",     row: "border-l-red-400",                                    badge: "bg-red-400/15 text-red-300" },
-  unclear:     { label: "Unclear",         icon: "help",  row: "border-l-slate-400",                                  badge: "bg-slate-500/20 text-slate-200" },
+  valid:       { label: "Correct",         icon: "check", row: "border-l-ok",            badge: "bg-ok/15 text-ok" },
+  given:       { label: "Given",           icon: "info",  row: "border-l-info",          badge: "bg-info/15 text-info" },
+  first_error: { label: "First error",     icon: "x",     row: "border-l-bad bg-bad/10", badge: "bg-bad text-ink" },  // the most obvious thing on screen
+  carried:     { label: "Carried forward", icon: "arrow", row: "border-l-carry",         badge: "bg-carry/15 text-carry" },
+  new_error:   { label: "Another error",   icon: "x",     row: "border-l-bad",           badge: "bg-bad/15 text-bad" },
+  unclear:     { label: "Unclear",         icon: "help",  row: "border-l-unclear",       badge: "bg-unclear/25 text-fg" },
 };
 const FINAL = {
-  correct:      ["Final answer: correct", "bg-emerald-500/15 text-emerald-300", "check"],
-  incorrect:    ["Final answer: incorrect", "bg-red-500/15 text-red-300", "x"],
-  not_finished: ["Not finished yet", "bg-amber-400/15 text-amber-300", "arrow"],
-  unclear:      ["Could not read", "bg-slate-500/20 text-slate-200", "help"],
+  correct:      ["Final answer: correct", "bg-ok/15 text-ok", "check"],
+  incorrect:    ["Final answer: incorrect", "bg-bad/15 text-bad", "x"],
+  not_finished: ["Not finished yet", "bg-carry/15 text-carry", "arrow"],
+  unclear:      ["Could not read", "bg-unclear/25 text-fg", "help"],
 };
 const ERRORS = {
   sign_error:          ["Sign error", "A sign changed when it should not have."],
@@ -497,13 +510,13 @@ function renderBanners() {
   box.replaceChildren();
   const add = (kind, text, dismiss) => {
     const styles = {
-      info: "border-amber-400/40 bg-amber-400/10 text-amber-200",
-      error: "border-red-500/50 bg-red-500/10 text-red-200",
+      info: "border-l-info",
+      error: "border-l-bad",
     };
-    const b = el("div", `flex items-start gap-3 rounded-lg border px-3 py-2 text-sm ${styles[kind]}`);
-    b.append(el("span", "flex-1", text));
+    const b = el("div", `flex items-center gap-3 rounded-md border border-l-[3px] border-line bg-panel py-1 pl-3 pr-1 text-sm text-fg ${styles[kind]}`);
+    b.append(el("span", "flex-1 py-1.5", text));
     if (dismiss) {
-      const x = el("button", "text-xs underline opacity-80 hover:opacity-100", "Dismiss");
+      const x = el("button", "btn btn-ghost", "Dismiss");
       x.type = "button";
       x.onclick = dismiss;
       b.append(x);
@@ -528,7 +541,7 @@ function renderLanguage() {
   const lang = app.languages.find((l) => l.code === app.language);
   $("languageBeta").classList.toggle("hidden", !lang || lang.reviewed);  // beta = not yet reviewed
   if (lang && lang.font) loadFont(lang.font);
-  document.documentElement.style.setProperty("--script-font", lang && lang.font ? `"${lang.font}"` : `"Open Sans"`);
+  document.documentElement.style.setProperty("--script-font", lang && lang.font ? `"${lang.font}"` : `"IBM Plex Sans"`);
 }
 
 // A script's font (e.g. Noto Sans Tamil) is loaded from Google Fonts only when its language is picked.
@@ -560,15 +573,15 @@ function renderPhoto() {
   const box = $("photoBox");
   box.replaceChildren();
   if (app.sampleName) {  // a sample never shows the student's photo
-    const note = el("div", "rounded-lg border border-navy-700 bg-navy-950/60 p-4 text-sm text-slate-300");
+    const note = el("div", "border-l-[3px] border-line pl-3 text-sm");
     const head = el("div", "flex items-center gap-2");
-    head.append(tag("Sample", "bg-amber-400/15 text-amber-300"),
-                el("span", "font-medium text-white", SAMPLE_NAMES[app.sampleName] || app.sampleName));
+    head.append(el("span", "text-muted", "Sample:"),
+                el("span", "font-medium text-fg", SAMPLE_NAMES[app.sampleName] || app.sampleName));
     note.append(head);
-    note.append(el("div", "mt-2 text-xs text-slate-400", "A saved example, not your photo. Its steps are listed under Your working."));
+    note.append(el("div", "mt-2 text-xs text-muted", "A saved example, not your photo. Its steps are listed under Your working."));
     box.append(note);
   } else if (app.photoUrl) {
-    const img = el("img", "w-full rounded-lg border border-navy-700");
+    const img = el("img", "w-full rounded-md border border-line");
     img.src = app.photoUrl;
     img.alt = "Your uploaded working";
     box.append(img);
@@ -577,8 +590,7 @@ function renderPhoto() {
   read.replaceChildren();
   if (app.source === "llm") read.append(el("span", "", `Read by ${app.model}`));
   if (app.source === "llm-cached") {
-    read.append(tag("Saved Gemini reading", "bg-blue-500/15 text-blue-300"));
-    read.append(el("span", "ml-2", "No AI call needed"));
+    read.append(el("span", "", "Saved Gemini reading: no AI call needed"));
   }
   if (app.source === "none") read.append(el("span", "", "Not read: type your steps under Your working."));
 }
@@ -595,12 +607,12 @@ function renderSteps() {
   const list = $("stepsList");
   list.replaceChildren();
   app.steps.forEach((step, i) => {
-    const row = el("div", "step rounded-lg border border-navy-700 border-l-4 bg-navy-950/40 p-3");
+    const row = el("div", "step border-l-[3px] py-3 pl-3 pr-1");
     row.dataset.index = i;
 
     const top = el("div", "flex flex-wrap items-center gap-2");  // badge and Remove wrap below on phones
-    top.append(el("span", "w-6 shrink-0 text-center text-xs font-semibold text-slate-400", String(i + 1)));
-    const input = el("input", "h-10 min-w-[12rem] flex-1 rounded-lg border border-navy-700 bg-navy-950 px-2 font-mono text-sm");
+    top.append(el("span", "w-6 shrink-0 text-center font-mono text-xs text-muted", String(i + 1)));
+    const input = el("input", "field min-w-[12rem] flex-1 px-2 font-mono");
     input.value = step.text;
     input.placeholder = "Type a line of your working";
     input.spellcheck = false;
@@ -608,24 +620,23 @@ function renderSteps() {
     input.addEventListener("input", () => onStepEdited(i, input.value));
     top.append(input);
     top.append(el("span", "badge hidden shrink-0 rounded px-2 py-0.5 text-xs font-semibold"));
-    const remove = el("button", "min-h-[32px] shrink-0 rounded px-2 text-slate-400 transition-colors hover:text-red-300", "Remove");
+    const remove = el("button", "btn btn-danger", "Remove");
     remove.type = "button";
-    remove.classList.add("text-xs");
     remove.onclick = () => { app.steps.splice(i, 1); resetResults(); renderSteps(); };
     top.append(remove);
     row.append(top);
 
-    const preview = el("div", "preview mt-1 min-h-[1.5rem] pl-8 text-slate-300");
+    const preview = el("div", "preview mt-1 min-h-[1.5rem] pl-8 text-fg");
     renderLatex(preview, toLatex(step.text));
     row.append(preview);
 
     if (step.raw && tidy(step.raw) !== step.text) {
-      row.append(el("div", "pl-8 text-xs text-slate-400", `Read from photo as: ${step.raw}`));
+      row.append(el("div", "pl-8 text-xs text-muted", `Read from photo as: ${step.raw}`));
     }
 
-    const confirm = el("div", "confirm hidden mt-2 flex items-center justify-between gap-2 rounded-md bg-slate-500/15 px-2 py-1.5 pl-8 text-xs text-slate-300");
+    const confirm = el("div", "confirm hidden mt-2 flex items-center justify-between gap-2 pl-8 text-xs text-fg");
     confirm.append(el("span", "", `Please confirm this step (read with ${Math.round(step.confidence * 100)}% confidence). Edit it if needed.`));
-    const ok = el("button", "rounded bg-slate-200 px-2 py-0.5 font-semibold text-navy-950 hover:bg-white", "Confirm");
+    const ok = el("button", "btn btn-secondary", "Confirm");
     ok.type = "button";
     ok.onclick = () => { step.confirmed = true; updateRows(); };
     confirm.append(ok);
@@ -647,12 +658,12 @@ function updateRows() {
     const style = result ? STATUS[result.status] : null;
     const pending = step.needsConfirm && !step.confirmed;
 
-    row.className = "step rounded-lg border border-navy-700 border-l-4 p-3 transition-colors duration-200 " +
-      (style ? style.row : pending ? "border-l-slate-400 bg-slate-500/10" : "border-l-navy-600 bg-navy-950");
+    row.className = "step border-l-[3px] py-3 pl-3 pr-1 transition-colors duration-200 " +
+      (style ? style.row : pending ? "border-l-unclear bg-raised" : "border-l-line");
 
     const badge = row.querySelector(".badge");
     badge.classList.toggle("hidden", !style);
-    if (style) badge.className = `badge inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold ${style.badge}`;
+    if (style) badge.className = `badge inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-semibold ${style.badge}`;
     badge.replaceChildren(...(style ? [icon(style.icon), style.label] : []));
 
     row.querySelector(".confirm").classList.toggle("hidden", !pending);
@@ -660,7 +671,7 @@ function updateRows() {
 
     const note = row.querySelector(".note");
     note.textContent = result ? result.note : "";
-    note.className = `note mt-1 pl-8 text-xs ${result && result.status.includes("error") ? "text-red-300" : "text-slate-400"}`;
+    note.className = `note mt-1 pl-8 text-xs ${result && result.status.includes("error") ? "text-bad" : "text-muted"}`;
   });
 
   // Final answer pill
@@ -668,7 +679,7 @@ function updateRows() {
   pill.replaceChildren();
   if (app.validation) {
     const [text, cls, name] = FINAL[app.validation.final_answer];
-    const p = el("span", `inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${cls}`);
+    const p = el("span", `inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-semibold ${cls}`);
     p.append(icon(name), text);
     pill.append(p);
   }
@@ -679,16 +690,17 @@ function updateRows() {
   $("checkHelp").textContent = waiting ? `Confirm ${waiting} grey step${waiting > 1 ? "s" : ""} first.` : app.validation ? "Edit any line and check again." : "";
 }
 
-function card(title, extraTag) {
-  const c = el("div", "card p-4");
-  const head = el("div", "mb-2 flex items-center justify-between gap-2");
+// One section of the analysis panel. `note` is a small muted line, e.g. "Checked by SymPy".
+function card(title, note) {
+  const c = el("div", "p-5");
+  const head = el("div", "mb-2 flex items-baseline justify-between gap-2");
   head.append(el("h2", "label", title));
-  if (extraTag) head.append(extraTag);
+  if (note) head.append(el("span", "text-xs text-muted", note));
   c.append(head);
   return c;
 }
 
-function tag(text, cls) { return el("span", `rounded-full px-2 py-0.5 text-xs font-semibold ${cls}`, text); }
+function tag(text, cls) { return el("span", `shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-semibold ${cls}`, text); }
 
 function renderAnalysis() {
   const box = $("analysis");
@@ -701,52 +713,52 @@ function renderAnalysis() {
   const v = app.validation, t = app.tutor;
 
   // --- Diagnosis ---
-  const diag = card("Diagnosis", tag("Checked by SymPy", "bg-blue-500/15 text-blue-300"));
+  const diag = card("Diagnosis", "Checked by SymPy");
   if (v.first_error_step) {
     const [name, about] = ERRORS[t.error_type] || ERRORS.unknown;
-    diag.append(el("div", "text-xl font-semibold text-white", name));
-    diag.append(el("div", "mt-1 text-sm text-slate-300", about));
-    diag.append(el("div", "mt-2 text-sm text-red-300", `First broken step: step ${v.first_error_step}`));
+    diag.append(el("div", "text-xl font-semibold text-fg", name));
+    diag.append(el("div", "mt-1 text-sm text-fg", about));
+    diag.append(el("div", "mt-2 text-sm text-bad", `First broken step: step ${v.first_error_step}`));
   } else {
-    diag.append(el("div", "text-xl font-semibold text-white",
+    diag.append(el("div", "text-xl font-semibold text-fg",
       v.final_answer === "correct" ? "No mistakes found" : "No mistakes so far"));
   }
   box.append(diag);
 
   // --- Suspected misconception (only an AI guess, so it is labelled) ---
   if (t.misconception) {
-    const m = card("Suspected misconception", tag("Hypothesis", "border border-amber-400/50 text-amber-300"));
-    setMathText(m.appendChild(el("p", "msg text-sm text-slate-200")), t.misconception.text);
-    m.append(el("p", "mt-2 text-xs text-slate-400", "A guess by the AI to help explain the mistake. It is not verified."));
+    const m = card("Suspected misconception", "Hypothesis");
+    setMathText(m.appendChild(el("p", "msg text-sm text-fg")), t.misconception.text);
+    m.append(el("p", "mt-2 text-xs text-muted", "A guess by the AI to help explain the mistake. It is not verified."));
     box.append(m);
   }
 
   // --- Counterexample Lab ---
   if (v.first_error_step) {
-    const lab = card("Counterexample Lab", tag("Computed by SymPy", "bg-blue-500/15 text-blue-300"));
+    const lab = card("Counterexample Lab", "Computed by SymPy");
     const cx = t.counterexample;
     if (cx) {
-      setMathText(lab.appendChild(el("p", "msg text-sm text-slate-200")), cx.message);
+      setMathText(lab.appendChild(el("p", "msg text-sm text-fg")), cx.message);
       const table = el("table", "mt-3 w-full text-sm");
-      const head = el("tr", "text-left text-xs text-slate-400");
+      const head = el("tr", "text-left text-xs text-muted");
       head.append(el("th", "pb-1 font-medium", "Expression"),
                   el("th", "pb-1 text-right font-medium", cx.x === undefined ? "Value" : `Value at x = ${cx.x}`));
       table.append(head);
       cx.rows.forEach((r) => {
-        const tr = el("tr", "border-t border-navy-700");
+        const tr = el("tr", "border-t border-line");
         const expr = el("td", "py-2");
         if (cx.kind === "piece_check") {
           expr.textContent = r.text;  // word labels like "your c": plain text, not maths
-          expr.className = "py-2 font-mono text-slate-200";
+          expr.className = "py-2 font-mono text-fg";
         } else {
           renderLatex(expr, toLatex(r.text));  // the student's own writing, not SymPy's reordering
         }
-        tr.append(expr, el("td", "py-2 text-right font-mono text-white", r.value));
+        tr.append(expr, el("td", "py-2 text-right font-mono text-fg", r.value));
         table.append(tr);
       });
       lab.append(table);
     } else {
-      lab.append(el("p", "text-sm text-slate-400", "No small whole number shows this mistake clearly, so there is no experiment for this one."));
+      lab.append(el("p", "text-sm text-muted", "No small whole number shows this mistake clearly, so there is no experiment for this one."));
     }
     box.append(lab);
   }
@@ -765,10 +777,10 @@ function renderTutor() {
     const bars = el("div", "flex gap-1");
     for (let lvl = 0; lvl <= 4; lvl++) {
       const on = lvl <= t.level;
-      bars.append(el("div", `h-1.5 flex-1 rounded-full ${on ? (lvl === t.level ? "bg-blue-400" : "bg-blue-600/70") : "bg-navy-700"}`));
+      bars.append(el("div", `h-1 flex-1 rounded-sm ${on ? (lvl === t.level ? "bg-fg" : "bg-muted") : "bg-line"}`));
     }
     meter.append(bars);
-    meter.append(el("div", "mt-1.5 text-xs text-slate-300", `Hint level ${t.level} of 4: ${t.level_name}`));
+    meter.append(el("div", "mt-1.5 text-xs text-fg", `Hint level ${t.level} of 4: ${t.level_name}`));
     c.append(meter);
   }
 
@@ -777,25 +789,25 @@ function renderTutor() {
   log.setAttribute("aria-live", "polite");
   t.messages.forEach((m) => {
     if (m.role === "student") {
-      const item = el("div", "border-l-2 border-slate-600 pl-3");
-      item.append(el("div", "text-xs uppercase tracking-wide text-slate-400", "You"));
-      item.append(el("div", "font-mono text-sm text-slate-200", m.text));
+      const item = el("div", "border-l-2 border-line pl-3");
+      item.append(el("div", "text-xs text-muted", "You"));
+      item.append(el("div", "font-mono text-sm text-fg", m.text));
       log.append(item);
       return;
     }
     const isHint = m.level !== null;
-    const item = el("div", `border-l-2 pl-3 ${isHint ? "border-blue-500" : "border-emerald-500/70"}`);
-    const meta = el("div", "flex flex-wrap items-center gap-2 text-xs uppercase tracking-wide text-slate-400");
+    const item = el("div", `border-l-2 pl-3 ${isHint ? "border-info" : "border-ok"}`);
+    const meta = el("div", "flex flex-wrap items-center gap-x-3 text-xs text-muted");
     meta.append(el("span", "", isHint ? `Hint, level ${m.level}` : "Check"));
     if (isHint) {
       meta.append(m.source === "llm"
-        ? tag(`Gemini${m.model ? " (" + m.model + ")" : ""}`, "normal-case bg-blue-500/15 text-blue-300")
-        : tag("Template", "normal-case bg-amber-400/15 text-amber-300"));
+        ? el("span", "", `Gemini${m.model ? " (" + m.model + ")" : ""}`)
+        : el("span", "", "Template"));
     } else {
-      meta.append(tag("SymPy", "normal-case bg-emerald-500/15 text-emerald-300"));
+      meta.append(el("span", "", "SymPy"));
     }
     item.append(meta);
-    setMathText(item.appendChild(el("div", "msg mt-0.5 text-sm text-slate-100")), m.text);
+    setMathText(item.appendChild(el("div", "msg mt-0.5 text-sm text-fg")), m.text);
     log.append(item);
   });
   c.append(log);
@@ -803,15 +815,15 @@ function renderTutor() {
 
   // Input box, or the solved state
   if (t.phase === "done") {
-    c.append(el("div", "mt-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200",
+    c.append(el("div", "mt-4 border-l-[3px] border-ok bg-raised px-3 py-2 text-sm text-fg",
       "Solved. Your final answer was verified by SymPy."));
   } else {
     const form = el("form", "mt-4 flex gap-2");
-    const input = el("input", "min-h-[44px] min-w-0 flex-1 rounded-lg border border-navy-700 bg-navy-950 px-3 font-mono text-sm");
+    const input = el("input", "field min-w-0 flex-1 font-mono");
     input.placeholder = t.phase === "fix" ? "Type your corrected step, or a number to answer" : "Type your next step";
     input.setAttribute("aria-label", "Your answer");
     input.spellcheck = false;
-    const send = el("button", "min-h-[44px] rounded-lg bg-primary px-5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-primary-hover", "Submit");
+    const send = el("button", "btn btn-primary", "Submit");
     send.type = "submit";
     form.append(input, send);
     form.onsubmit = (e) => { e.preventDefault(); sendReply(input.value); };
@@ -871,14 +883,14 @@ async function refreshStatus() {
   const s = app.status, pill = $("modePill");
   let text, cls;
   if (s.mock) {
-    [text, cls] = ["Offline demo (MOCK=1)", "border-amber-400/50 text-amber-300"];
+    [text, cls] = ["Offline demo (MOCK=1)", "text-muted"];
   } else if (s.models_available > 0) {
-    [text, cls] = [`Free tier: ${s.models_available} model${s.models_available === 1 ? "" : "s"} available`, "border-emerald-500/50 text-emerald-300"];
+    [text, cls] = [`Free tier: ${s.models_available} model${s.models_available === 1 ? "" : "s"} available`, "text-muted"];
   } else {
-    [text, cls] = ["AI quota used up — hints use templates", "border-red-500/50 text-red-300"];
+    [text, cls] = ["AI quota used up — hints use templates", "text-carry"];
   }
   pill.textContent = text;
-  pill.className = `rounded-full border px-2.5 py-1 text-xs ${cls}`;
+  pill.className = `text-xs ${cls}`;
 }
 
 async function uploadPhoto(file) {
@@ -1021,15 +1033,15 @@ async function answerRecall() {
                              { question_id: q.id, answer: $("recallAnswer").value, attempt: q.attempt });
     if (r.correct) {
       const when = r.next_in_days === 1 ? "tomorrow" : r.next_in_days > 1 ? `in ${r.next_in_days} days` : "next time";
-      finishRecall(`Right! This one comes back ${when}.`, "text-emerald-300");
+      finishRecall(`Right! This one comes back ${when}.`, "text-ok");
     } else if (r.done) {
-      finishRecall("Not yet. No problem: we will try this one again next time.", "text-amber-300");
+      finishRecall("Not yet. No problem: we will try this one again next time.", "text-carry");
     } else {
       q.attempt += 1;  // wrong: show the clue (1st try) or the revision note (2nd try), then try again
-      showRecallMessage(r.clue ? `Clue: ${r.clue}` : `Revision note: ${r.note}`, "text-amber-300");
+      showRecallMessage(r.clue ? `Clue: ${r.clue}` : `Revision note: ${r.note}`, "text-carry");
     }
   } catch (err) {
-    showRecallMessage(err.message, "text-red-300");
+    showRecallMessage(err.message, "text-bad");
   }
 }
 
@@ -1060,9 +1072,9 @@ function setView(view) {
   document.querySelectorAll(".view-btn").forEach((b) => {
     const on = b.dataset.view === view;
     if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
-    b.className = "view-btn inline-flex h-11 items-center gap-1.5 border-b-2 px-2 text-sm font-semibold sm:gap-2 sm:px-3 " +
+    b.className = "view-btn inline-flex h-10 items-center gap-1.5 border-b-2 px-2 text-sm font-medium sm:gap-2 sm:px-3 " +
       "whitespace-nowrap transition-colors duration-150 " +
-      (on ? "border-primary-hover text-white" : "border-transparent text-slate-400 hover:text-slate-200");
+      (on ? "border-accent text-fg" : "border-transparent text-muted hover:text-fg");
   });
   // On phones the tab strip scrolls sideways: make sure the current tab is in view
   const current = document.querySelector('.view-btn[aria-current="page"]');
@@ -1080,11 +1092,12 @@ function setView(view) {
 // =====================================================================
 // Concept map: plain SVG. One line per edge, then one box per concept.
 // =====================================================================
+const PALETTE = tailwind.config.theme.extend.colors;  // the one palette, defined in <head>
 const MAP_STATUS = {  // [label, box fill, box border, label colour]
-  not_seen:      ["Not seen", "#1E293B", "#475569", "#CBD5E1"],
-  ok:            ["OK", "#052E2B", "#10B981", "#6EE7B7"],
-  at_risk:       ["At risk", "#3B2405", "#F59E0B", "#FCD34D"],
-  misconception: ["Misconception", "#3F0F12", "#EF4444", "#FCA5A5"],
+  not_seen:      ["Not seen", PALETTE.raised, PALETTE.line, PALETTE.muted],
+  ok:            ["OK", PALETTE.ok + "1F", PALETTE.ok, PALETTE.ok],
+  at_risk:       ["At risk", PALETTE.carry + "1F", PALETTE.carry, PALETTE.carry],
+  misconception: ["Misconception", PALETTE.bad + "1F", PALETTE.bad, PALETTE.bad],
 };
 
 function svgEl(tagName, attributes, text) {
@@ -1100,7 +1113,7 @@ function drawMap(map) {
   // Arrow head used at the end of every line
   const marker = svgEl("marker", { id: "arrow", viewBox: "0 0 10 10", refX: "10", refY: "5",
                                    markerWidth: "7", markerHeight: "7", orient: "auto" });
-  marker.append(svgEl("path", { d: "M0 0L10 5L0 10z", fill: "#64748B" }));
+  marker.append(svgEl("path", { d: "M0 0L10 5L0 10z", fill: PALETTE.unclear }));
   const defs = svgEl("defs");
   defs.append(marker);
   svg.append(defs);
@@ -1111,16 +1124,16 @@ function drawMap(map) {
   map.edges.forEach(([from, to]) => {
     const a = byId[from], b = byId[to];
     svg.append(svgEl("line", { x1: a.x + 80, y1: a.y, x2: b.x - 80, y2: b.y,
-                               stroke: "#475569", "stroke-width": "1.5", "marker-end": "url(#arrow)" }));
+                               stroke: PALETTE.unclear, "stroke-width": "1.5", "marker-end": "url(#arrow)" }));
   });
   // Boxes: name, chapter, and the status in words (colour is never the only signal)
   map.nodes.forEach((n) => {
     const [label, fill, border, labelColour] = MAP_STATUS[n.status];
-    svg.append(svgEl("rect", { x: n.x - 80, y: n.y - 30, width: 160, height: 60, rx: 10,
+    svg.append(svgEl("rect", { x: n.x - 80, y: n.y - 30, width: 160, height: 60, rx: 6,
                                fill, stroke: border, "stroke-width": "1.5" }));
-    svg.append(svgEl("text", { x: n.x, y: n.y - 8, "text-anchor": "middle", fill: "#F8FAFC",
+    svg.append(svgEl("text", { x: n.x, y: n.y - 8, "text-anchor": "middle", fill: PALETTE.fg,
                                "font-size": "14", "font-weight": "600" }, n.name));
-    svg.append(svgEl("text", { x: n.x, y: n.y + 9, "text-anchor": "middle", fill: "#94A3B8", "font-size": "11" }, n.chapter));
+    svg.append(svgEl("text", { x: n.x, y: n.y + 9, "text-anchor": "middle", fill: PALETTE.muted, "font-size": "11" }, n.chapter));
     if (n.status !== "not_seen") {
       svg.append(svgEl("text", { x: n.x, y: n.y + 24, "text-anchor": "middle", fill: labelColour,
                                  "font-size": "11", "font-weight": "700" }, label));
@@ -1130,29 +1143,29 @@ function drawMap(map) {
 }
 
 function predictionCard(p) {
-  const c = el("div", "rounded-lg border border-navy-700 bg-navy-950 p-4");
+  const c = el("div", "border-t border-line py-4");
   const head = el("div", "flex items-start justify-between gap-2");
-  head.append(el("div", "font-semibold text-white", p.concept_name), tag(p.chapter, "bg-navy-800 text-slate-300"));
+  head.append(el("div", "font-semibold text-fg", p.concept_name), el("span", "shrink-0 text-xs text-muted", p.chapter));
   c.append(head);
-  c.append(el("p", "mt-1 text-sm text-slate-300", `Because of: ${p.because_of} (${p.evidence}).`));
+  c.append(el("p", "mt-1 text-sm text-fg", `Because of: ${p.because_of} (${p.evidence}).`));
 
-  const track = el("div", "mt-3 h-1.5 w-full rounded-full bg-navy-700");
-  const fill = el("div", "h-1.5 rounded-full bg-amber-400");
+  const track = el("div", "mt-1 h-1 w-full rounded-sm bg-line");
+  const fill = el("div", "h-1 rounded-sm bg-carry");
   fill.style.width = `${p.confidence}%`;
   track.append(fill);
-  c.append(el("div", "mt-3 text-xs text-slate-400", `Prediction confidence: ${p.confidence}%`), track);
+  c.append(el("div", "mt-3 text-xs text-muted", `Prediction confidence: ${p.confidence}%`), track);
 
   if (!p.question) {  // other chapters: be honest, no fake coverage
-    c.append(el("p", "mt-3 text-sm text-slate-400", "Diagnostic coming soon: the app does not check this chapter yet."));
+    c.append(el("p", "mt-3 text-sm text-muted", "Diagnostic coming soon: the app does not check this chapter yet."));
     return c;
   }
   const form = el("form", "mt-3");
-  form.append(el("p", "text-sm text-slate-200", `Check question: ${p.question}`));
+  form.append(el("p", "text-sm text-fg", `Check question: ${p.question}`));
   const row = el("div", "mt-2 flex gap-2");
-  const input = el("input", "h-10 min-w-0 flex-1 rounded-lg border border-navy-700 bg-navy-900 px-3 font-mono text-sm");
+  const input = el("input", "field min-w-0 flex-1 font-mono");
   input.setAttribute("aria-label", `Answer to: ${p.question}`);
   input.spellcheck = false;
-  const button = el("button", "h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary-hover", "Check");
+  const button = el("button", "btn btn-primary", "Check");
   button.type = "submit";
   row.append(input, button);
   const result = el("p", "mt-2 text-sm");
@@ -1163,10 +1176,10 @@ function predictionCard(p) {
     try {
       const r = await postJson("/api/diagnostic", { concept: p.concept, answer: input.value });
       result.textContent = r.correct ? "Correct: no sign of the problem here." : "Not quite: worth revising this before it comes up in class.";
-      result.className = `mt-2 text-sm ${r.correct ? "text-emerald-300" : "text-amber-300"}`;
+      result.className = `mt-2 text-sm ${r.correct ? "text-ok" : "text-carry"}`;
     } catch (err) {
       result.textContent = err.message;
-      result.className = "mt-2 text-sm text-red-300";
+      result.className = "mt-2 text-sm text-bad";
     }
   };
   c.append(form);
@@ -1179,7 +1192,7 @@ async function renderMap() {
   const legend = $("mapLegend");
   legend.replaceChildren();
   Object.values(MAP_STATUS).forEach(([label, fill, border]) => {
-    const item = el("span", "inline-flex items-center gap-1.5 text-xs text-slate-300");
+    const item = el("span", "inline-flex items-center gap-1.5 text-xs text-fg");
     const swatch = el("span", "inline-block h-3 w-3 rounded-sm border");
     swatch.style.background = fill;
     swatch.style.borderColor = border;
@@ -1190,26 +1203,26 @@ async function renderMap() {
   try {
     map = await api(`/api/concept-map${student ? `?student_id=${student.id}` : ""}`);
   } catch (err) {
-    $("mapDrawing").replaceChildren(el("p", "text-sm text-red-300", err.message));
+    $("mapDrawing").replaceChildren(el("p", "text-sm text-bad", err.message));
     return;
   }
   $("mapDrawing").replaceChildren(drawMap(map));
   const list = $("mapPredictions");
   list.replaceChildren();
   if (!student) {
-    list.append(el("p", "text-sm text-slate-400", "Pick a student in the header to colour the map and see predictions."));
+    list.append(el("p", "text-sm text-muted", "Pick a student in the header to colour the map and see predictions."));
   } else if (!map.predictions.length) {
-    list.append(el("p", "text-sm text-slate-400", "No predictions yet: there is no suspected or confirmed misconception."));
+    list.append(el("p", "text-sm text-muted", "No predictions yet: there is no suspected or confirmed misconception."));
   } else {
     map.predictions.forEach((p) => list.append(predictionCard(p)));
   }
 }
 
 const MIND_STATUS = {
-  observed:  ["Observed", "bg-slate-500/20 text-slate-300", "bg-slate-400"],
-  suspected: ["Suspected", "bg-amber-400/15 text-amber-300", "bg-amber-400"],
-  confirmed: ["Confirmed", "bg-red-500/15 text-red-300", "bg-red-400"],
-  improving: ["Improving", "bg-emerald-500/15 text-emerald-300", "bg-emerald-400"],
+  observed:  ["Observed", "bg-info/15 text-info", "bg-info"],
+  suspected: ["Suspected", "bg-carry/15 text-carry", "bg-carry"],
+  confirmed: ["Confirmed", "bg-bad/15 text-bad", "bg-bad"],
+  improving: ["Improving", "bg-ok/15 text-ok", "bg-ok"],
 };
 
 async function renderMisconceptions() {
@@ -1218,47 +1231,47 @@ async function renderMisconceptions() {
   const student = app.students.find((s) => s.id === app.studentId);
   $("mindWho").textContent = student ? student.name : "";
   if (!student) {
-    body.append(el("p", "text-sm text-slate-400", "Pick a student (or add one) in the header to see their misconceptions."));
+    body.append(el("p", "text-sm text-muted", "Pick a student (or add one) in the header to see their misconceptions."));
     return;
   }
   let items;
   try {
     items = await api(`/api/students/${student.id}/misconceptions`);
   } catch (err) {
-    body.append(el("p", "text-sm text-red-300", err.message));
+    body.append(el("p", "text-sm text-bad", err.message));
     return;
   }
   if (!items.length) {
-    body.append(el("p", "text-sm text-slate-400", "Nothing recorded yet. Misconceptions appear after mistakes are found in checked work."));
+    body.append(el("p", "text-sm text-muted", "Nothing recorded yet. Misconceptions appear after mistakes are found in checked work."));
     return;
   }
   items.forEach((item) => {
     const [label, badge, bar] = MIND_STATUS[item.status];
-    const c = el("div", "rounded-lg border border-navy-700 bg-navy-950/40 p-4");
+    const c = el("div", "border-t border-line py-4");
     const head = el("div", "flex items-start justify-between gap-2");
-    head.append(el("div", "font-semibold text-white", item.name), tag(label, badge));
+    head.append(el("div", "font-semibold text-fg", item.name), tag(label, badge));
     c.append(head);
-    c.append(el("p", "mt-1 text-sm text-slate-300", item.summary));
+    c.append(el("p", "mt-1 text-sm text-fg", item.summary));
 
     // Confidence bar
     const conf = el("div", "mt-3");
-    const track = el("div", "h-1.5 w-full rounded-full bg-navy-700");
-    const fill = el("div", `h-1.5 rounded-full ${bar}`);
+    const track = el("div", "h-1 w-full rounded-sm bg-line");
+    const fill = el("div", `h-1 rounded-sm ${bar}`);
     fill.style.width = `${item.confidence}%`;
     track.append(fill);
-    conf.append(el("div", "mb-1 text-xs text-slate-400", `Confidence: ${item.confidence}%`), track);
+    conf.append(el("div", "mb-1 text-xs text-muted", `Confidence: ${item.confidence}%`), track);
     c.append(conf);
 
     // Evidence: click to open
     const details = el("details", "mt-3 text-sm");
-    details.append(el("summary", "cursor-pointer text-blue-400 hover:text-blue-300", `Evidence (${item.evidence.length})`));
+    details.append(el("summary", "inline-flex h-10 cursor-pointer items-center text-accent hover:text-accent-hover", `Evidence (${item.evidence.length})`));
     const list = el("ul", "mt-2 space-y-2");
     item.evidence.forEach((ev) => {
-      const li = el("li", "rounded-md border border-navy-700 p-2");
-      li.append(el("div", "text-xs text-slate-400", `${ev.date} · step ${ev.step}`));
+      const li = el("li", "border-l-2 border-line pl-3");
+      li.append(el("div", "text-xs text-muted", `${ev.date} · step ${ev.step}`));
       const line = el("div", "mt-1");
       renderLatex(line, toLatex(ev.line || ""));
-      const q = el("div", "mt-1 text-xs text-slate-400");
+      const q = el("div", "mt-1 text-xs text-muted");
       q.textContent = `Question: ${tidy(ev.question || "")}`;
       li.append(line, q);
       list.append(li);
@@ -1280,37 +1293,37 @@ async function renderHistory() {
   const student = app.students.find((s) => s.id === app.studentId);
   $("historyWho").textContent = student ? student.name : "";
   if (!student) {
-    body.append(el("p", "text-sm text-slate-400", "Pick a student (or add one) in the header to keep and see a history. Guest work is not saved."));
+    body.append(el("p", "text-sm text-muted", "Pick a student (or add one) in the header to keep and see a history. Guest work is not saved."));
     return;
   }
   let rows;
   try {
     rows = await api(`/api/students/${student.id}/history`);
   } catch (err) {
-    body.append(el("p", "text-sm text-red-300", err.message));
+    body.append(el("p", "text-sm text-bad", err.message));
     return;
   }
   if (!rows.length) {
-    body.append(el("p", "text-sm text-slate-400", `No attempts yet. Check a piece of work while ${student.name} is selected.`));
+    body.append(el("p", "text-sm text-muted", `No attempts yet. Check a piece of work while ${student.name} is selected.`));
     return;
   }
   const wrap = el("div", "overflow-x-auto");
   const table = el("table", "w-full min-w-[640px] text-sm");
-  const head = el("tr", "text-left text-xs text-slate-400");
+  const head = el("tr", "text-left text-xs text-muted");
   ["Date", "Question", "First mistake", "Hint level reached", "Solved"].forEach((h) => head.append(el("th", "pb-2 pr-4 font-medium", h)));
   table.append(head);
   rows.forEach((r) => {
-    const tr = el("tr", "border-t border-navy-700 align-top");
-    tr.append(el("td", "py-2 pr-4 whitespace-nowrap text-slate-300", formatDate(r.created_at)));
+    const tr = el("tr", "border-t border-line align-top");
+    tr.append(el("td", "py-2 pr-4 whitespace-nowrap text-fg", formatDate(r.created_at)));
     const q = el("td", "py-2 pr-4");
     renderLatex(q, toLatex(r.question || "(no question)"));
     tr.append(q);
     const mistake = r.error_type ? `${(ERRORS[r.error_type] || ERRORS.unknown)[0]} (step ${r.first_error_step})` : "None";
-    tr.append(el("td", `py-2 pr-4 ${r.error_type ? "text-red-300" : "text-slate-400"}`, mistake));
+    tr.append(el("td", `py-2 pr-4 ${r.error_type ? "text-bad" : "text-muted"}`, mistake));
     const level = r.max_level === null || r.max_level < 0 ? "No hints needed" : `${r.max_level}: ${LEVEL_NAMES[r.max_level]}`;
-    tr.append(el("td", "py-2 pr-4 text-slate-300", level));
+    tr.append(el("td", "py-2 pr-4 text-fg", level));
     const solved = el("td", "py-2");
-    solved.append(r.solved ? tag("Yes", "bg-emerald-500/15 text-emerald-300") : tag("Not yet", "bg-amber-400/15 text-amber-300"));
+    solved.append(r.solved ? tag("Yes", "bg-ok/15 text-ok") : tag("Not yet", "bg-carry/15 text-carry"));
     tr.append(solved);
     table.append(tr);
   });
@@ -1358,11 +1371,11 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   // Drag and drop a photo onto the upload box
   const zone = $("dropZone");
-  zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("border-blue-500"); });
-  zone.addEventListener("dragleave", () => zone.classList.remove("border-blue-500"));
+  zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("border-accent"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("border-accent"));
   zone.addEventListener("drop", (e) => {
     e.preventDefault();
-    zone.classList.remove("border-blue-500");
+    zone.classList.remove("border-accent");
     uploadPhoto(e.dataTransfer.files[0]);
   });
 
