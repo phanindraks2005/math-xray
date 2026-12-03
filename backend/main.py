@@ -156,6 +156,8 @@ def check(req: CheckRequest):
         raise HTTPException(404, "That student was not found. Please pick a student again.")
 
     validation = validate_steps(req.steps, question=req.question or None)
+    if validation.get("unsupported"):  # trig, AP, word problems...: say so, no tutor, nothing saved
+        return {"session_id": None, "validation": validation, "tutor": None}
     try:
         state = start_tutoring(req.question, req.steps, validation, req.language)
     except ValueError as e:

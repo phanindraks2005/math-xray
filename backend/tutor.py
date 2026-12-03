@@ -30,7 +30,7 @@ from backend.llm import LLMError, ask_llm
 from backend import languages
 from backend.validate import (PARAMETER_LETTERS, UNICODE, answers_complete, check_line, classify_mistake,
                               continue_line, equivalent, is_formula_line, is_side_line, is_solved_form,
-                              parameters_of, parse_step, pick_variable, solution_set, tidy)
+                              parameters_of, parse_step, pick_variable, rounded_match, solution_set, tidy)
 
 log = logging.getLogger("math_xray.tutor")
 
@@ -450,7 +450,8 @@ def _finish_if_solved(state, step):
         state["answers"] += [str(v) for _, v in step["parts"]]
         complete = answers_complete(question, [sympify(a) for a in state["answers"]], x)
     else:
-        complete = is_solved_form(step, x) and equivalent(question, step, x)
+        complete = ((is_solved_form(step, x) and equivalent(question, step, x))
+                    or (step.get("rounded") and rounded_match(question, step, x)))  # e.g. x = 1.41 for sqrt(2)
     if complete:
         state["phase"] = "done"
         _say(state, _phrase(state, "done"))

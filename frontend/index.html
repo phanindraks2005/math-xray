@@ -376,6 +376,7 @@ const FINAL = {
   incorrect:    ["Final answer: incorrect", "bg-bad/15 text-bad", "x"],
   not_finished: ["Not finished yet", "bg-carry/15 text-carry", "arrow"],
   unclear:      ["Could not read", "bg-unclear/25 text-fg", "help"],
+  unsupported:  ["Coming soon", "bg-info/15 text-info", "info"],
 };
 const ERRORS = {
   sign_error:          ["Sign error", "A sign changed when it should not have."],
@@ -384,6 +385,7 @@ const ERRORS = {
   coefficient_error:   ["Wrong coefficient", "One of a, b or c does not match the equation."],
   discriminant_error:  ["Discriminant error", "b² − 4ac was worked out wrongly."],
   formula_error:       ["Formula misremembered", "The quadratic formula is not written correctly."],
+  lost_solution:       ["Solution lost", "A solution was lost in this step, for example by dividing both sides by x."],
   unknown:             ["Not yet classified", "The broken step is certain, but it does not match a pattern we can name yet."],
 };
 const SAMPLE_NAMES = { correct: "Correct working", sign_error: "Sign error", zero_product: "Zero-product mistake" };
@@ -709,13 +711,20 @@ function tag(text, cls) { return el("span", `shrink-0 rounded-sm px-1.5 py-0.5 t
 function renderAnalysis() {
   const box = $("analysis");
   box.replaceChildren();
-  const show = Boolean(app.validation && app.tutor);
+  const unsupported = Boolean(app.validation && app.validation.unsupported);
+  const show = Boolean(app.validation && (app.tutor || unsupported));
   $("analysisEmpty").classList.toggle("hidden", show);
   box.classList.toggle("hidden", !show);
   if (!show) return;
 
   const v = app.validation, t = app.tutor;
 
+  if (unsupported) {  // trig, AP, word problems...: no red steps, no tutor, just say so
+    const c = card("Not checked yet");
+    c.append(el("p", "text-sm text-fg", app.validation.message));
+    box.append(c);
+    return;
+  }
   // --- Diagnosis ---
   const diag = card("Diagnosis", "Checked by SymPy");
   if (v.first_error_step) {

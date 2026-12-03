@@ -124,9 +124,25 @@ def _split_letters(match):
     raise ValueError(f"Could not understand '{word}'")
 
 
+# Words and symbols students put in front of a line: "∴ x = 2", "=> x = 2", "Ans: x = 2",
+# "so x = 2". They carry no maths, so they are dropped before reading the line.
+LEADING = re.compile(r"^(?:∴|⇒|=>|→|->|ans(?:wer)?\s*[:.\-]|sol(?:ution)?\s*[:.\-]|solve\s*:?|"
+                     r"hence\b|so\b|therefore\b|thus\b)[\s,:]*", re.IGNORECASE)
+
+
+def strip_leading(text):
+    """'∴ Ans: x = 2' -> 'x = 2' (repeated, so several leading words all go)."""
+    s = (text or "").strip()
+    while True:
+        cut = LEADING.sub("", s, count=1)
+        if cut == s:
+            return s
+        s = cut.strip()
+
+
 def _normalize(text):
     """Lower-case, standard symbols, and the usual ways of writing x = ... as plain 'x ='."""
-    s = (text or "").strip().lower()
+    s = strip_leading((text or "").strip().lower())
     for bad, good in UNICODE.items():
         s = s.replace(bad, good)
     s = s.replace("+/-", "±").replace("+-", "±")
@@ -243,6 +259,8 @@ def parse_step(text):
     s = _normalize(text)
     if not s:
         raise ValueError("This step is empty")
+    if NO_REAL_ROOTS.search(s):  # "no real roots", "no real solution", "roots are not real"...
+        return {"kind": "no_real_roots"}
     bare = s.replace(" ", "").replace("**", "^").replace("*", "")
 
     match = COEFFICIENT_LINE.match(s)
@@ -286,9 +304,13 @@ def parse_step(text):
     return step
 
 
+NO_REAL_ROOTS = re.compile(r"\bno\s+real\s+(?:roots?|solutions?|values?)\b|\b(?:roots?|solutions?)\s+(?:are|is)\s+not\s+real\b|"
+                           r"\bnot\s+real\s+(?:roots?|solutions?)\b|\bno\s+(?:roots?|solutions?)\b|\bimaginary\s+roots?\b")
+
+
 def _is_single_root_line(text):
     """'x1 = 5' or 'x₂ = 3': ONE of the answers on its own line (not 'x1,2 = ...' or 'x1 = 5, x2 = 3')."""
-    s = (text or "").strip().lower()
+    s = strip_leading((text or "").strip().lower())
     for bad, good in UNICODE.items():
         s = s.replace(bad, good)
     labels = re.findall(r"\b[a-z]\s*_?\s*[12]\s*[=,]", s)
@@ -326,20 +348,23 @@ def parameters_of(step, var):
 # 2. Comparing two steps
 # ---------------------------------------------------------------------------
 
-def solution_set(step, var):
+def solution_set(step, var, domain=S.Reals):
     """Real solutions of an equation step. 'A or B' -> solutions of A joined with B."""
+    if step["kind"] == "no_real_roots":
+        return S.EmptySet
     result = S.EmptySet
     for lhs, rhs in step["parts"]:
-        result = Union(result, solveset(lhs - rhs, var, S.Reals))
+        result = Union(result, solveset(lhs - rhs, var, domain))
     return result
 
 
-def _meaning(step, var):
-    """What a step 'means': its solution set (equation), its set of values, or the expression."""
-    if step["kind"] == "eq":
-        return solution_set(step, var)
+def _meaning(step, var, domain=S.Reals):
+    """What a step 'means': its solution set (equation), its set of values, or the expression.
+    domain=S.Complexes is used when there are no real solutions (see _relation)."""
+    if step["kind"] in ("eq", "no_real_roots"):
+        return solution_set(step, var, domain)
     if step["kind"] == "values":  # real values only, like solveset over the reals
-        return FiniteSet(*[v for v in step["values"] if v.is_real is not False])
+        return FiniteSet(*[v for v in step["values"] if domain == S.Complexes or v.is_real is not False])
     return step["expr"]
 
 
@@ -363,7 +388,7 @@ def equivalent(prev, cur, var):
     None  -> can't compare (an equation next to a plain expression).
     Equations and value lines are both sets of solutions, so they can be compared.
     """
-    sets = ("eq", "values")
+    sets = ("eq", "values", "no_real_roots")
     if not (prev["kind"] == cur["kind"] == "expr" or (prev["kind"] in sets and cur["kind"] in sets)):
         return None
     return _relation(prev, cur, var)
@@ -427,6 +452,12 @@ def _relation(before, step, var, inside=False, checks=CHECKS):
     """
     def compare(b, s):
         mb, ms = _meaning(b, var), _meaning(s, var)
+        if "no_real_roots" in (b["kind"], s["kind"]):  # "no real roots" is right when there are none
+            return mb == S.EmptySet and ms == S.EmptySet
+        if mb == S.EmptySet and ms == S.EmptySet:
+            # No real solutions on either side would make every line look "the same",
+            # so compare the complex solutions instead (x^2 + 2x + 5 = 0 has -1 ± 2i).
+            mb, ms = _meaning(b, var, S.Complexes), _meaning(s, var, S.Complexes)
         return _all_inside(ms, mb) if inside else _same_meaning(mb, ms)
 
     params = parameters_of(before, var) | parameters_of(step, var)
@@ -548,6 +579,8 @@ def other_readings(text):
 def continue_line(text, label):
     """A line starting with '=' continues the line above: '= (8 ± 2)/2' -> 'x = (8 ± 2)/2'."""
     stripped = (text or "").strip()
+    if stripped.startswith("=>"):  # "=> x = 2" is a leading arrow, not a continuation
+        return text
     return f"{label} {stripped}" if stripped.startswith("=") else text
 
 
@@ -563,6 +596,36 @@ def _read(text, before, var):
         step = step["as_eq"]
     _check_letters(step, var)
     return step
+
+
+ROUNDED_NOTE = "Correct (rounded). The exact answer is better."
+
+
+def rounded_match(before, step, var, whole=True):
+    """
+    'x = 1.41 or x = -1.41' after x^2 = 2: is every number within 0.01 of a real solution
+    of `before` (and, if whole, is every solution matched)? Only for plain number answers.
+    """
+    if parameters_of(before, var) or before["kind"] not in ("eq", "values"):
+        return False
+    if step["kind"] == "eq" and is_solved_form(step, var):
+        given = [rhs for _, rhs in step["parts"]]
+    elif step["kind"] == "values":
+        given = step["values"]
+    else:
+        return False
+    if not given or not all(g.is_number and g.is_real for g in given):
+        return False
+    roots = _meaning(before, var)
+    if not isinstance(roots, FiniteSet) or not roots:
+        return False
+
+    def near(a, b):
+        return abs(float(a - b)) <= 0.01
+
+    if not all(any(near(g, r) for r in roots) for g in given):
+        return False
+    return not whole or all(any(near(g, r) for g in given) for r in roots)
 
 
 def check_line(before, text, var):
@@ -583,6 +646,9 @@ def check_line(before, text, var):
                 continue
             if line_ok(before, other, var):
                 return other, True, variant, note
+        if rounded_match(before, step, var, whole=not step.get("partial")):
+            step["rounded"] = True  # e.g. x = 1.41 for sqrt(2): accepted, with a note
+            return step, True, text, ""
     return step, ok, text, ""
 
 
@@ -590,6 +656,8 @@ def is_solved_form(step, var):
     """True for final answers like 'x = 2 or x = 3' (x on one side, no x on the other).
     A line with ± and only numbers ('x = (8 ± 2)/2') is not a final answer yet: the values
     still need working out. With letters ('x = (-b ± sqrt(b^2 - 4ac))/(2a)') it is."""
+    if step["kind"] == "no_real_roots":
+        return True  # "no real roots" is a finished answer
     if step["kind"] != "eq":
         return False
     if step.get("has_pm") and not any(rhs.free_symbols - {var} for _, rhs in step["parts"]):
@@ -699,14 +767,29 @@ def _classify_with_letters(before, wrong, var):
     return "unknown"
 
 
+def loses_solution(before, wrong, var):
+    """True if `wrong` keeps only SOME of the solutions of `before` (e.g. x^2 = 5x -> x = 5:
+    dividing by x lost x = 0)."""
+    if parameters_of(before, var) | parameters_of(wrong, var):
+        return False
+    if before["kind"] not in ("eq", "values") or wrong["kind"] not in ("eq", "values"):
+        return False
+    mb, mw = _meaning(before, var), _meaning(wrong, var)
+    return (isinstance(mb, FiniteSet) and isinstance(mw, FiniteSet) and 0 < len(mw) < len(mb)
+            and _all_inside(mw, mb))
+
+
 def classify_mistake(before, wrong, var):
     """
     Name ANY mistake, including quadratic-formula ones:
       coefficient line that doesn't match       -> coefficient_error
       the formula written wrongly               -> formula_error
       'D = ...' or (p ± sqrt(q))/r line         -> formula.py names the wrong piece
+      a solution went missing                   -> lost_solution
       everything else                           -> classify_error() above
     """
+    if loses_solution(before, wrong, var):
+        return "lost_solution"
     if "coefficients" in wrong:
         return "coefficient_error"
     if wrong["kind"] == "formula":
@@ -751,7 +834,52 @@ def _note(step, status):
         return "b^2 - 4ac is not worked out correctly here." if error else "Correct: b^2 - 4ac is worked out right."
     if "coefficients" in step and error:
         return "These are not the a, b and c of the equation."
+    if step.get("rounded") and not error:
+        return ROUNDED_NOTE
+    if step.get("lost") and error:
+        return "A solution was lost in this step."
     return NOTES[status]
+
+
+UNSUPPORTED = "Math X-Ray currently checks quadratic (and linear) equations. This question type is coming soon."
+
+
+def is_supported(step, var):
+    """A polynomial equation (or expression) in the unknown of degree 2 or less."""
+    if step["kind"] not in ("eq", "expr"):
+        return step["kind"] in ("values", "no_real_roots")
+    exprs = [l - r for l, r in step["parts"]] if step["kind"] == "eq" else [step["expr"]]
+    for e in exprs:
+        try:
+            poly = Poly(expand(e), var)
+        except PolynomialError:
+            return False  # sin(x), 1/x, sqrt(x)... not a polynomial in x
+        if poly.degree() > 2 or any(c.has(var) for c in poly.all_coeffs()):
+            return False
+    return True
+
+
+WORDS = re.compile(r"[a-z]{3,}")
+
+
+def _unsupported_question(question):
+    """Is this question something we can't check yet? (trig, AP, geometry, word problems...)"""
+    text = strip_leading(_normalize(question))
+    try:
+        step = parse_step(question)
+        return not is_supported(step, pick_variable(step))
+    except ValueError:
+        # Can't read it as maths. If it has words (not just a typo in an equation),
+        # it is a word problem or another type of question.
+        return bool(set(WORDS.findall(text)) - FUNCTIONS)
+
+
+def unsupported_result(steps):
+    """The result for a question type we don't check: no red steps, just the message."""
+    return {"variable": None, "unsupported": True, "message": UNSUPPORTED,
+            "steps": [{"n": n, "text": t, "status": "unclear", "note": ""} for n, t in enumerate(steps, start=1)],
+            "first_error_step": None, "error_type": None, "error_before": None,
+            "last_line": None, "answers": [], "final_answer": "unsupported"}
 
 
 def validate_steps(steps, question=None):
@@ -772,6 +900,8 @@ def validate_steps(steps, question=None):
         last_line         text of the last readable line that is not a side line
         final_answer      "correct" | "incorrect" | "not_finished" | "unclear"
     """
+    if question and _unsupported_question(question):
+        return unsupported_result(steps)
     var = None
     start = None  # the parsed question (what the final answer is checked against)
     if question:
@@ -813,6 +943,8 @@ def validate_steps(steps, question=None):
             if is_side_line(cur):
                 row["note"] = "Write the equation first, then this line can be checked."
                 continue
+            if not is_supported(cur, var):  # no question: the first step decides
+                return unsupported_result(steps)
             row.update(status="valid", note="Starting point.")
             prev = start = cur
             prev_text = used
@@ -838,6 +970,8 @@ def validate_steps(steps, question=None):
             error_before = prev_text
         else:
             status = "new_error"
+        if not same and loses_solution(prev, cur, var):
+            cur["lost"] = True
         # Dividing by a letter is allowed (a can't be 0 in a quadratic), but we say so.
         assumed = sorted(str(p) for p in divides_by(cur) - divides_by(prev))
         assumption = f"(Assumes {', '.join(assumed)} ≠ 0.)" if assumed and same else ""
@@ -856,12 +990,14 @@ def validate_steps(steps, question=None):
     if not any(r["status"] != "unclear" for r in rows):  # no student step could be read
         final = "unclear"
     elif answers:
-        if answers_complete(start, answers, var):
+        if answers_complete(start, answers, var) or rounded_match(start, {"kind": "values", "values": answers}, var):
             final = "correct"
         elif answers_inside(start, answers, var):
             final = "not_finished"  # right so far, but a solution is missing
         else:
             final = "incorrect"
+    elif prev.get("rounded") and rounded_match(start, prev, var):
+        final = "correct"  # rounded, with the note on that line
     elif not equivalent(start, prev, var):  # None (can't compare) also counts as not correct
         final = "incorrect"
     elif not is_solved_form(prev, var):
