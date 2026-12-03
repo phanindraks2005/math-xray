@@ -1,0 +1,10 @@
+{
+  "question": "Solve: x² − 5x + 6 = 0",
+  "question_sympy": "x**2 - 5*x + 6 = 0",
+  "steps": [
+    {"n": 1, "raw": "x² − 5x + 6 = 0", "sympy": "x**2 - 5*x + 6 = 0", "confidence": 0.96},
+    {"n": 2, "raw": "x² − 5x = −6", "sympy": "x**2 - 5*x = -6", "confidence": 0.9},
+    {"n": 3, "raw": "x(x − 5) = −6", "sympy": "x*(x - 5) = -6", "confidence": 0.62},
+    {"n": 4, "raw": "x = −6 or x − 5 = −6", "sympy": "x = -6 or x - 5 = -6", "confidence": 0.88}
+  ]
+}

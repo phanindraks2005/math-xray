@@ -3,4 +3,5 @@ uvicorn>=0.29
 python-multipart>=0.0.9
 sympy>=1.12
 python-dotenv>=1.0
+google-genai>=1.0
 pytest>=8.0
