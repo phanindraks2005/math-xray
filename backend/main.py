@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from backend import extract as ex
-from backend.llm import hint_model, is_mock, models_to_try
+from backend.llm import available_models, is_mock, model_list
 from backend.tutor import LEVEL_NAMES, respond, set_language, start_tutoring
 from backend.validate import validate_steps
 
@@ -64,6 +64,9 @@ def tutor_view(state):
             "counterexample", "wrong_label", "messages")
     view = {key: state[key] for key in keys}
     view["level_name"] = LEVEL_NAMES[state["level"]]
+    if view["counterexample"]:  # the corrected piece and its value stay on the server
+        hidden = ("expected", "secret", "ask")
+        view["counterexample"] = {k: v for k, v in view["counterexample"].items() if k not in hidden}
     return view
 
 
@@ -98,14 +101,14 @@ def home():
 
 @app.get("/api/status")
 def status():
-    """Lets the page show 'Live Gemini' or 'Offline demo', and list the samples."""
-    return {"mock": is_mock(), "models": models_to_try(), "hint_model": hint_model(),
-            "samples": ex.list_samples()}
+    """Lets the page show offline mode or how many free-tier models are left, and list the samples."""
+    return {"mock": is_mock(), "models_total": len(model_list()),
+            "models_available": len(available_models()), "samples": ex.list_samples()}
 
 
 @app.post("/api/extract")
 def extract_photo(photo: Optional[UploadFile] = File(None), sample: str = Form(ex.DEFAULT_SAMPLE)):
-    """Photo -> steps. With no photo, returns the chosen saved sample."""
+    """Photo -> steps (or empty steps to type by hand). With no photo: the sample the student picked."""
     try:
         if photo is None:
             return ex.extract(None, sample=sample)

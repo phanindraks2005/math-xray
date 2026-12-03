@@ -20,9 +20,10 @@ GOOD_REPLY = json.dumps({
 
 
 @pytest.fixture(autouse=True)
-def llm_switched_on(monkeypatch):
-    """Every test starts with MOCK off, whatever the local .env says."""
+def setup(monkeypatch, tmp_path):
+    """MOCK off (whatever the local .env says), and a temporary cache folder."""
     monkeypatch.setenv("MOCK", "0")
+    monkeypatch.setattr(ex, "CACHE_DIR", tmp_path / "cache")
 
 
 def fake_llm(monkeypatch, replies):
@@ -61,7 +62,7 @@ def test_check_extraction_rejects_bad_shapes(bad):
         ex.check_extraction(bad)
 
 
-# --- Samples ------------------------------------------------------------------
+# --- Samples (only when picked) ----------------------------------------------------
 
 @pytest.mark.parametrize("name, first_error", [("correct", None), ("sign_error", 2), ("zero_product", 4)])
 def test_samples_load_and_validate(name, first_error):
@@ -70,9 +71,10 @@ def test_samples_load_and_validate(name, first_error):
     assert result["first_error_step"] == first_error
 
 
-def test_low_confidence_step_needs_confirming():
-    steps = ex.load_sample("zero_product")["steps"]
-    assert [s["needs_confirm"] for s in steps] == [False, False, True, False]
+def test_picked_sample_is_labelled_as_a_sample():
+    out = ex.extract(None, sample="zero_product")
+    assert out["source"] == "sample" and out["warning"].startswith("Sample")
+    assert [s["needs_confirm"] for s in out["steps"]] == [False, False, True, False]
 
 
 @pytest.mark.parametrize("name", ["../.env", "nope", ""])
@@ -83,12 +85,27 @@ def test_bad_sample_names_are_refused(name):
 
 # --- Reading a photo (with a fake LLM) --------------------------------------------
 
-def test_good_reply_is_used(monkeypatch):
+def test_good_reply_is_used_and_cached(monkeypatch):
     fake_llm(monkeypatch, [GOOD_REPLY])
     out = ex.extract(PHOTO, "image/jpeg")
-    assert out["source"] == "llm" and out["warning"] is None
-    assert out["model"] == "fake-model"  # records which model read the photo
-    assert out["steps"][0]["sympy"] == "x**2-5*x+6=0"
+    assert out["source"] == "llm" and out["model"] == "fake-model" and out["warning"] is None
+    assert len(list(ex.CACHE_DIR.glob("*.json"))) == 1  # saved as cache/<sha256>.json
+
+
+def test_same_photo_again_uses_the_cache_without_calling_the_llm(monkeypatch):
+    fake_llm(monkeypatch, [GOOD_REPLY])
+    first = ex.extract(PHOTO, "image/jpeg")
+    fake_llm(monkeypatch, [AssertionError("the LLM must not be called for a cached photo")])
+    again = ex.extract(PHOTO, "image/jpeg")
+    assert again["source"] == "llm-cached" and again["model"] == "fake-model"
+    assert again["steps"] == first["steps"]
+
+
+def test_cached_reading_works_in_mock_mode_too(monkeypatch):
+    fake_llm(monkeypatch, [GOOD_REPLY])
+    ex.extract(PHOTO, "image/jpeg")
+    monkeypatch.setenv("MOCK", "1")
+    assert ex.extract(PHOTO, "image/jpeg")["source"] == "llm-cached"
 
 
 def test_bad_json_is_retried_once(monkeypatch):
@@ -98,24 +115,25 @@ def test_bad_json_is_retried_once(monkeypatch):
     assert len(prompts) == 2 and "not valid" in prompts[1]
 
 
-def test_falls_back_to_sample_after_two_bad_replies(monkeypatch):
-    fake_llm(monkeypatch, ["{oops", '{"steps": 5}'])
-    out = ex.extract(PHOTO, "image/jpeg", sample="correct")
-    assert out["source"] == "mock" and "valid JSON" in out["warning"]
-    assert out == {**ex.load_sample("correct"), "source": "mock", "model": None, "warning": out["warning"]}
-
-
-def test_falls_back_to_sample_when_api_fails(monkeypatch):
-    fake_llm(monkeypatch, [LLMError("quota exceeded")])
+@pytest.mark.parametrize("replies", [
+    [LLMError("429 RESOURCE_EXHAUSTED quota exceeded for gemini-3.5-flash")],  # API failure
+    ["{oops", '{"steps": 5}'],                                                 # bad JSON twice
+])
+def test_failed_photo_gives_empty_steps_not_a_sample(monkeypatch, replies):
+    fake_llm(monkeypatch, replies)
     out = ex.extract(PHOTO, "image/jpeg")
-    assert out["source"] == "mock" and "quota exceeded" in out["warning"]
-    assert out["model"] is None
+    assert out["source"] == "none" and out["steps"] == [] and out["question"] == ""
+    assert out["warning"] == ex.MESSAGES["busy"]
+    assert "429" not in out["warning"] and "JSON" not in out["warning"]  # no raw error text
+    assert list(ex.CACHE_DIR.glob("*.json")) == []                       # failures are not cached
 
 
-def test_mock_mode_never_calls_the_llm(monkeypatch):
+def test_mock_mode_never_calls_the_llm_and_never_swaps_in_a_sample(monkeypatch):
     monkeypatch.setenv("MOCK", "1")
     fake_llm(monkeypatch, [AssertionError("LLM must not be called in mock mode")])
-    assert ex.extract(PHOTO, "image/jpeg")["source"] == "mock"
+    out = ex.extract(PHOTO, "image/jpeg")
+    assert out["source"] == "none" and out["steps"] == []
+    assert out["warning"] == ex.MESSAGES["offline"]
 
 
 @pytest.mark.parametrize("data, mime", [(b"", "image/png"), (PHOTO, "application/pdf"),

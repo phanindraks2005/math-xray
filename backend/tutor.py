@@ -27,8 +27,8 @@ from sympy import FiniteSet, Integer, Symbol, expand, simplify, sympify
 
 from backend.counterexample import find_counterexample, show
 from backend.llm import LLMError, ask_llm
-from backend.validate import (UNICODE, classify_error, equivalent, is_solved_form,
-                              parse_step, pick_variable, solution_set)
+from backend.validate import (UNICODE, classify_mistake, equivalent, is_formula_line, is_side_line,
+                              is_solved_form, line_ok, parse_step, pick_variable, solution_set)
 
 log = logging.getLogger("math_xray.tutor")
 
@@ -81,6 +81,8 @@ PHRASES = {
                    "hinglish": "Sahi, yeh {value} hai. {explain} Ab {label} phir se try karo."},
     "diag_wrong": {"en": "Not quite: at x = {x}, ${text}$ is {value}. {explain}",
                    "hinglish": "Thoda galat: x = {x} par ${text}$ ka value {value} hai. {explain}"},
+    "diag_wrong_piece": {"en": "Not quite: ${text}$ is {value}. {explain}",
+                         "hinglish": "Thoda galat: ${text}$ ka value {value} hai. {explain}"},
     "already_done": {"en": "You have already solved it correctly!",
                      "hinglish": "Tum yeh pehle hi sahi solve kar chuke ho!"},
     "new_step": {"en": "your new step", "hinglish": "tumhara naya step"},
@@ -101,7 +103,31 @@ CONCEPTS = {
     "unknown": {
         "en": "Every step must keep exactly the same solutions as the line before it. Compare {label} with the line just above it.",
         "hinglish": "Har step ke solutions pichli line jaise hi rehne chahiye. {label} ko uske upar wali line se compare karo."},
+    # Quadratic-formula mistakes ("formula_..." is used when the wrong line is formula working)
+    "coefficient_error": {
+        "en": "First write the equation as ax^2 + bx + c = 0. Then a is the number in front of x^2, b is the number in front of x, and c is the number on its own. Each one keeps its sign.",
+        "hinglish": "Pehle equation ko ax^2 + bx + c = 0 ki tarah likho. Phir a, x^2 ke aage wala number hai, b, x ke aage wala number, aur c akela number. Har number apne sign ke saath aata hai."},
+    "formula_sign_error": {
+        "en": "In the formula the top starts with -b, which means the opposite of b. If b is negative, -b is positive.",
+        "hinglish": "Formula mein upar -b aata hai, matlab b ka ulta. Agar b negative hai, to -b positive hoga."},
+    "formula_arithmetic_error": {
+        "en": "Work out each piece on its own: first b^2, then 4ac, then subtract. Watch every sign, and divide by 2a at the end.",
+        "hinglish": "Har hissa alag se nikaalo: pehle b^2, phir 4ac, phir minus karo. Har sign dhyan se dekho, aur aakhir mein 2a se divide karo."},
+    "discriminant_error": {
+        "en": "The part under the square root is b^2 - 4ac. Put in a, b and c with their signs, work out b^2 and 4ac separately, then subtract.",
+        "hinglish": "Square root ke andar b^2 - 4ac aata hai. a, b aur c ko unke sign ke saath rakho, b^2 aur 4ac alag se nikaalo, phir minus karo."},
+    "formula_error": {
+        "en": "The quadratic formula is x = (-b ± sqrt(b^2 - 4ac))/(2a). Compare what you wrote with it, piece by piece.",
+        "hinglish": "Quadratic formula hai x = (-b ± sqrt(b^2 - 4ac))/(2a). Jo tumne likha hai use isse hissa-hissa compare karo."},
 }
+
+
+def _concept_key(state):
+    """Which CONCEPTS entry fits this mistake (formula working gets its own wording)."""
+    kind = state["error_type"]
+    if state.get("formula_mistake") and f"formula_{kind}" in CONCEPTS:
+        return f"formula_{kind}"
+    return kind if kind in CONCEPTS else "unknown"
 
 
 def _phrase(state, key, **values):
@@ -149,12 +175,19 @@ def worked_example(state):
     def line(left, right):
         return f"${show(left)} = {show(right)}$"
 
+    answer = f"${x} = {p}$ {_phrase(state, 'or')} ${x} = {q}$"
+    if state.get("formula_mistake"):  # solve it with the formula, like the student
+        b, c = -(p + q), p * q
+        d = b * b - 4 * c
+        fourac = f"({4 * c})" if c < 0 else str(4 * c)
+        return [line(expanded, 0), f"$a = 1$, $b = {b}$, $c = {c}$",
+                f"$b^2 - 4ac = {b * b} - {fourac} = {d}$",
+                f"${x} = ({-b} ± sqrt({d}))/2 = ({-b} ± {abs(p - q)})/2$", answer]
+
     lines = []
     if state["error_type"] == "zero_product_misuse":  # show moving everything to one side first
         lines.append(line(expanded - p * q, -p * q))
-    lines += [line(expanded, 0), line(factored, 0),
-              f"${x} = {p}$ {_phrase(state, 'or')} ${x} = {q}$"]
-    return lines
+    return lines + [line(expanded, 0), line(factored, 0), answer]
 
 
 def _make_diagnostic(state):
@@ -162,8 +195,14 @@ def _make_diagnostic(state):
     cx = state["counterexample"]
     if not cx:
         return None
-    v, (first, second) = cx["x"], cx["rows"]
     lang = state["language"]
+    if cx["kind"] == "piece_check":  # formula working: work out the correct piece
+        yours = cx["rows"][0]["value"]
+        explain = {"en": f"So it should be that number, not {yours}.",
+                   "hinglish": f"To yeh wahi number hona chahiye, {yours} nahi."}
+        return {"question": cx["ask"][lang], "expected": cx["expected"], "text": cx["rows"][1]["text"],
+                "x": None, "explain": explain}
+    v, (first, second) = cx["x"], cx["rows"]
     if cx["kind"] == "compare_values":  # ask about the student's own (wrong) expression
         asked = second
         question = {"en": f"Work out ${second['text']}$ when x = {v}. What number do you get?",
@@ -210,6 +249,7 @@ def find_leak(text, state):
       2. it contains a correct factor, e.g. "(x - 2)", that the student never wrote
       3. it contains any equation that is a correct next step from the line before
          the mistake (e.g. the corrected step), unless the student already wrote it
+      4. formula mistakes: it gives the corrected piece, e.g. "c = 15" or "-b = 8"
     Known limit: SymPy tidies "x^2 - 2x - 3x + 6" into "x^2 - 5x + 6" (the question
     itself), so a split middle term written as one line is not caught by check 3.
     """
@@ -219,6 +259,13 @@ def find_leak(text, state):
     plain = text.lower().replace("$", " ")  # keeps spaces, so "So x = 2" stays separate words
     for bad, good in UNICODE.items():
         plain = plain.replace(bad, good)
+
+    spaced = plain.replace("**", "^").replace("*", "")  # keeps spaces: "c" in "remember c" stays a word
+    for label, value in (state["counterexample"] or {}).get("secret", []):
+        label_re = r"\s*".join(re.escape(ch) for ch in _flat(label))
+        value_re = r"\s*".join(re.escape(ch) for ch in _flat(value))
+        if re.search(rf"(?<![a-z0-9^]){label_re}\s*=\s*{value_re}(?![0-9]|\.[0-9])", spaced):
+            return "gives away the corrected value"
 
     roots = _true_roots(state)
     for root in roots:
@@ -240,10 +287,11 @@ def find_leak(text, state):
             written.add(_canon(step))
 
     before = parse_step(state["before"])
-    # Pieces of maths around an '=' sign: only digits, the variable and operators.
-    for piece in re.findall(rf"[0-9{v}^()+\-*/.\s]+=[0-9{v}^()+\-*/.\s]+", plain):
+    # Pieces of maths around an '=' sign: only digits, the variable, sqrt and operators.
+    maths = rf"(?:sqrt|[0-9{v}^()+\-*/.±\s])+"
+    for piece in re.findall(rf"{maths}={maths}", plain):
         try:
-            step = parse_step(piece)
+            step = parse_step(piece.strip().rstrip("."))  # a sentence's full stop is not maths
         except ValueError:
             continue
         if step["kind"] != "eq":
@@ -264,7 +312,12 @@ def find_leak(text, state):
 def template_hint(state, level):
     """A fixed hint that never contains the answer (used in mock mode or as a fallback)."""
     lang, label = state["language"], state["wrong_label"]
-    concept = CONCEPTS.get(state["error_type"], CONCEPTS["unknown"])[lang].format(label=label)
+    concept = CONCEPTS[_concept_key(state)][lang].format(label=label)
+    if level == 4 and state.get("formula_mistake"):  # formula working: redo it piece by piece
+        return {"en": f"Go back to {label} and redo it one piece at a time, slowly. {concept} "
+                      f"Check each piece before moving on. Now write {label} again.",
+                "hinglish": f"{label} par wapas jao aur use ek-ek hissa karke dheere se dobara karo. {concept} "
+                            f"Har hissa check karke hi aage badho. Ab {label} dobara likho."}[lang]
     if level == 0:
         return {"en": f"Look again at {label}. Does it really say the same thing as the line before it?",
                 "hinglish": f"{label} ko dhyan se dekho. Kya yeh sach mein pichli line jaisi hi baat kehta hai?"}[lang]
@@ -308,6 +361,9 @@ def _hint_prompt(state, level):
         f"The wrong line is {state['wrong_label']}: {state['wrong']}   (the line before it: {state['before']})",
         f"Mistake type (found by a computer algebra check): {state['error_type']}",
     ]
+    if state.get("formula_mistake"):
+        lines.append("The student is solving with the quadratic formula. Never give the corrected value "
+                     "of a, b, c, -b, b^2 - 4ac or 2a either: let the student work it out.")
     if state["misconception"]:
         lines.append(f"Suspected misconception (only a guess): {state['misconception']['text']}")
     if state["counterexample"]:
@@ -377,10 +433,11 @@ def _set_mistake(state, before_text, wrong_text, label, error_type=None, keep_kn
     """
     x = _var(state)
     before, wrong = parse_step(before_text), parse_step(wrong_text)
-    new_type = error_type or classify_error(before, wrong, x)
+    new_type = error_type or classify_mistake(before, wrong, x)
     if keep_known_type and new_type == "unknown" and state["error_type"]:
         new_type = state["error_type"]
-    state.update(before=before_text, wrong=wrong_text, wrong_label=label, error_type=new_type)
+    state.update(before=before_text, wrong=wrong_text, wrong_label=label, error_type=new_type,
+                 formula_mistake=is_formula_line(wrong))
     try:
         state["counterexample"] = find_counterexample(before_text, wrong_text)
     except ValueError:
@@ -411,6 +468,7 @@ def start_tutoring(question, steps, validation, language="en"):
         "level": 0, "messages": [],
         "before": None, "wrong": None, "wrong_label": None, "error_type": None,
         "counterexample": None, "misconception": None, "diagnostic": None,
+        "formula_mistake": False,  # is the wrong line quadratic-formula working?
         "last_good": None,       # last checked-correct line while the student carries on
     }
     n = validation["first_error_step"]
@@ -421,23 +479,26 @@ def start_tutoring(question, steps, validation, language="en"):
         state["phase"] = "done"
         _say(state, _phrase(state, "all_correct"))
     else:
-        good = [row["text"] for row in validation["steps"] if row["status"] == "valid"]
-        state.update(phase="continue", last_good=good[-1] if good else question)
+        state.update(phase="continue", last_good=validation["last_line"] or question)
         _say(state, _phrase(state, "fix_grey" if validation["final_answer"] == "unclear" else "not_finished"))
     return state
 
 
 def _as_number(text):
-    """The student's reply as a number, or None if it is not just a number."""
+    """The student's reply as a single number, or None if it is not just a number."""
     try:
         step = parse_step(text)
     except ValueError:
         return None
-    return step["expr"] if step["kind"] == "expr" and not step["expr"].free_symbols else None
+    if step["kind"] == "values" and len(step["values"]) == 1 and "pm_expr" not in step:
+        return step["values"][0]
+    return None
 
 
 def _same_line(a, b):
     """True if two parsed lines are the same line, just rearranged."""
+    if is_formula_line(b):  # e.g. a corrected "a = 1, b = -8, c = 15" is not "the line before"
+        return False
     if a["kind"] == b["kind"] == "eq":
         return _canon(a) == _canon(b)
     return a["kind"] == b["kind"] == "expr" and a["expr"] == b["expr"]
@@ -467,8 +528,8 @@ def _check_diagnostic(state, number):
         _say(state, _phrase(state, "diag_right", value=d["expected"], explain=explain,
                             label=state["wrong_label"]))
     else:
-        _say(state, _phrase(state, "diag_wrong", x=d["x"], text=d["text"], value=d["expected"],
-                            explain=explain))
+        key = "diag_wrong" if d["x"] is not None else "diag_wrong_piece"
+        _say(state, _phrase(state, key, x=d["x"], text=d["text"], value=d["expected"], explain=explain))
         _climb(state)
 
 
@@ -478,13 +539,15 @@ def _check_fix(state, text, attempt):
     if _same_line(before, attempt):
         _say(state, _phrase(state, "same_as_before", label=state["wrong_label"]))
         return
-    same = equivalent(before, attempt, x)
+    same = line_ok(before, attempt, x)
     if same is None:
         _say(state, _phrase(state, "need_equation"))
     elif same:
         _say(state, _phrase(state, "fixed"))
-        state.update(phase="continue", last_good=text, diagnostic=None)
-        if not _finish_if_solved(state, attempt):
+        # a fixed side line (the formula, D = ...) does not replace the line before
+        state.update(phase="continue", diagnostic=None,
+                     last_good=state["before"] if is_side_line(attempt) else text)
+        if is_side_line(attempt) or not _finish_if_solved(state, attempt):
             _say(state, _phrase(state, "carry_on"))
     else:
         _set_mistake(state, state["before"], text, state["wrong_label"], keep_known_type=True)
@@ -493,12 +556,13 @@ def _check_fix(state, text, attempt):
 
 def _check_next(state, text, attempt):
     """The student is carrying on alone after a fix (or after correct working)."""
-    same = equivalent(parse_step(state["last_good"]), attempt, _var(state))
+    same = line_ok(parse_step(state["last_good"]), attempt, _var(state))
     if same is None:
         _say(state, _phrase(state, "need_equation"))
     elif same:
-        state["last_good"] = text
-        if not _finish_if_solved(state, attempt):
+        if not is_side_line(attempt):  # side lines are checked, but don't become the "last good line"
+            state["last_good"] = text
+        if is_side_line(attempt) or not _finish_if_solved(state, attempt):
             _say(state, _phrase(state, "good_step"))
     else:  # a new mistake: start the ladder again for this line
         state.update(phase="fix", level=0)

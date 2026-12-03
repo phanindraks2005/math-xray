@@ -15,16 +15,28 @@ x^2 - 5x + 6 = 0 to (x+2)(x-3) = 0, the solutions change from {2, 3} to
 
 Step statuses (also used as colours in the UI):
     valid        green  - same solutions as the step before
+    given        blue   - a coefficient line (a = 1, b = -8, c = 15) that matches
+                          the equation, or the quadratic formula written correctly
     first_error  red    - the FIRST step where the solutions change
     carried      amber  - follows correctly from the step before, but that
                           step already contained a mistake
     new_error    red    - another break after the first one
     unclear      grey   - we could not read the step as maths
+
+Quadratic-formula working is supported too (checks in formula.py):
+    a = 1, b = -8, c = 15          -> the equation ax^2 + bx + c = 0
+    x = (8 ± sqrt(64 - 60))/2      -> "x = 5 or x = 3"  (± gives two values)
+    (8 ± sqrt(64 - 60))/2          -> the set of values {5, 3}
+    D = b^2 - 4ac = 64 - 60 = 4    -> a side calculation, checked on its own
+    x = (-b ± sqrt(b^2 - 4ac))/(2a) -> the formula itself
 """
 
 import re
 
-from sympy import Add, FiniteSet, Mul, Pow, S, Set, Symbol, Union, simplify, solveset
+from sympy import Add, FiniteSet, Mul, Poly, Pow, S, Set, Symbol, Union, expand, simplify, solveset
+from sympy.polys.polyerrors import PolynomialError
+
+from backend import formula
 from sympy.parsing.sympy_parser import (
     convert_xor,                          # lets students write x^2 instead of x**2
     implicit_multiplication_application,  # lets students write 5x and x(x-5)
@@ -48,15 +60,21 @@ TRANSFORMS = standard_transformations + (
 LETTERS = {c: Symbol(c) for c in "abcdefghijklmnopqrstuvwxyz"}
 
 # Handwriting / OCR often gives these unicode characters.
-UNICODE = {"−": "-", "–": "-", "×": "*", "·": "*", "÷": "/", "²": "^2", "³": "^3"}
+# (Δ becomes δ when lower-cased; we read it as D, the discriminant.)
+UNICODE = {"−": "-", "–": "-", "×": "*", "·": "*", "÷": "/", "²": "^2", "³": "^3",
+           "₁": "1", "₂": "2", "δ": "d"}
 
 # parse_expr uses Python's eval internally, so we only let through characters
 # that can appear in school algebra. This blocks any attempt to run code.
-ALLOWED_CHARS = re.compile(r"^[0-9a-z\s+\-*/^().]*$")
+ALLOWED_CHARS = re.compile(r"^[0-9a-z\s+\-*/^().±]*$")
 
 
-def _parse_expression(text):
-    """Parse ONE side of an equation (e.g. '(x-2)(x-3)') into a SymPy expression."""
+def _parse_expression(text, evaluate=True, pm=False):
+    """
+    Parse ONE side of an equation (e.g. '(x-2)(x-3)') into a SymPy expression.
+    evaluate=False keeps the student's structure ('64 + 60' stays two pieces).
+    pm=True reads '±' as the symbol formula.PM, so a formula line can be taken apart.
+    """
     text = text.strip()
     if not text:
         raise ValueError("One side of the '=' sign is empty")
@@ -66,10 +84,80 @@ def _parse_expression(text):
     for word in re.findall(r"[a-z]+", text):
         if len(word) > 1 and word != "sqrt":
             raise ValueError(f"Could not understand '{word}'")
+    local = LETTERS
+    if pm:  # added AFTER the safety check: "pm" is our own name, not the student's
+        text = text.replace("±", "+pm*")
+        local = {**LETTERS, "pm": formula.PM}
     try:
-        return parse_expr(text, local_dict=LETTERS, transformations=TRANSFORMS)
+        return parse_expr(text, local_dict=local, transformations=TRANSFORMS, evaluate=evaluate)
     except Exception:
         raise ValueError(f"Could not read '{text}' as maths")
+
+
+def _normalize(text):
+    """Lower-case, standard symbols, and the usual ways of writing x = ... as plain 'x ='."""
+    s = (text or "").strip().lower()
+    for bad, good in UNICODE.items():
+        s = s.replace(bad, good)
+    s = s.replace("+/-", "±").replace("+-", "±")
+    s = re.sub(r"√\s*\(", "sqrt(", s)
+    s = re.sub(r"√\s*(\d+)", r"sqrt(\1)", s)
+    # "x1,2 =", "x₁,₂ =", "x_1,2 =", "x1, x2 =" all mean "x =" (and so do "x1 =" / "x2 =")
+    s = re.sub(r"\b([a-z])\s*_?\s*1\s*,\s*(?:\1\s*_?\s*)?2\s*=", r"\1 =", s)
+    s = re.sub(r"\b([a-z])\s*_?\s*[12]\s*=", r"\1 =", s)
+    return s
+
+
+def _letters_apart(s):
+    """'4ac' -> '4a*c' (in formula lines only: there a, b, c are separate letters)."""
+    return re.sub(r"(?<=[abc])(?=[abc])", "*", s)
+
+
+def _with_pm(text, step):
+    """Parse one side. A '±' gives TWO expressions (with + and with -), and the
+    unevaluated ± version is kept in step['pm_expr'] for formula.py."""
+    if "±" not in text:
+        return [_parse_expression(text)]
+    values = [_parse_expression(text.replace("±", "+")), _parse_expression(text.replace("±", "-"))]
+    try:  # only used to name a mistake, so a failure here must not make the line unreadable
+        step["pm_expr"] = _parse_expression(text, evaluate=False, pm=True)
+    except ValueError:
+        pass
+    return values
+
+
+COEFFICIENT_LINE = re.compile(r"^a\s*=\s*(.+?)[\s,;]+b\s*=\s*(.+?)[\s,;]+c\s*=\s*(.+?)[\s,;.]*$")
+
+
+def _coefficient_line(match):
+    """'a = 1, b = -8, c = 15' -> the equation x^2 - 8x + 15 = 0 it stands for."""
+    a, b, c = (_parse_expression(v) for v in match.groups())
+    if a.free_symbols or b.free_symbols or c.free_symbols:
+        raise ValueError("a, b and c should be numbers")
+    if a == 0:
+        raise ValueError("a cannot be 0 in a quadratic")
+    x = LETTERS["x"]
+    return {"kind": "eq", "parts": [(a * x**2 + b * x + c, S.Zero)], "coefficients": (a, b, c)}
+
+
+def _formula_statement(s):
+    """'x = (-b ± sqrt(b^2 - 4ac))/(2a)' -> is it the correct formula?"""
+    s = _letters_apart(s)
+    s = re.sub(r"/\s*(\d*\s*a)\b", r"/(\1)", s)  # "/2a" means "/(2a)"
+    rhs = s.partition("=")[2]
+    plus, minus = _parse_expression(rhs.replace("±", "+")), _parse_expression(rhs.replace("±", "-"))
+    return {"kind": "formula", "correct": formula.formula_is_correct(plus, minus)}
+
+
+def _discriminant_line(s):
+    """'D = b^2 - 4ac = 64 - 60 = 4' -> its pieces after the label, kept unevaluated."""
+    pieces = [p for p in _letters_apart(s).split("=")[1:] if p.strip()]
+    if not pieces:
+        raise ValueError("Write what D is equal to")
+    exprs = [_parse_expression(p, evaluate=False) for p in pieces]
+    if any(e.free_symbols - {formula.A, formula.B, formula.C} for e in exprs):
+        raise ValueError("Only a, b, c and numbers can appear in this line")
+    return {"kind": "discriminant", "pieces": exprs}
 
 
 def parse_step(text):
@@ -77,36 +165,60 @@ def parse_step(text):
     Turn one written step into SymPy objects.
 
     Returns one of:
-        {"kind": "eq",   "parts": [(lhs, rhs), ...]}   e.g. "x = 2 or x = 3" has 2 parts
-        {"kind": "expr", "expr": expression}           e.g. "(x-2)(x-3)"
+        {"kind": "eq",   "parts": [(lhs, rhs), ...]}  "x = 2 or x = 3" has 2 parts; a
+                                                      coefficient line also has "coefficients"
+        {"kind": "expr", "expr": expression}          e.g. "(x-2)(x-3)"
+        {"kind": "values", "values": [...]}           e.g. "(8 ± sqrt(4))/2" -> [5, 3]
+        {"kind": "formula", "correct": True/False}    the quadratic formula itself
+        {"kind": "discriminant", "pieces": [...]}     "D = 64 - 60 = 4"
+    Lines with ± also keep "pm_expr" (for formula.py).
     Raises ValueError with a student-friendly message if it can't be read.
     """
-    s = (text or "").strip().lower()
-    for bad, good in UNICODE.items():
-        s = s.replace(bad, good)
+    s = _normalize(text)
+    if not s:
+        raise ValueError("This step is empty")
+    bare = s.replace(" ", "").replace("**", "^").replace("*", "")
+
+    match = COEFFICIENT_LINE.match(s)
+    if match:
+        return _coefficient_line(match)
+    if bare.startswith(("d=", "b^2-4ac=")):
+        return _discriminant_line(s)
+    if "4ac" in bare and "±" in bare and "=" in bare:
+        return _formula_statement(s)
 
     # "x = 2 or x = 3" and "x = 2, x = 3" both mean: either of these.
     pieces = [p.strip() for p in re.split(r"\bor\b|,", s) if p.strip()]
     if not pieces:
         raise ValueError("This step is empty")
+    step = {"kind": "eq", "parts": []}
 
-    # No "=" at all -> a plain expression being rewritten.
-    if len(pieces) == 1 and "=" not in pieces[0]:
-        return {"kind": "expr", "expr": _parse_expression(pieces[0])}
+    if all("=" not in p for p in pieces):  # no "=" at all
+        exprs = [e for p in pieces for e in _with_pm(p, step)]
+        if len(exprs) == 1 and exprs[0].free_symbols:  # a plain expression being rewritten
+            return {"kind": "expr", "expr": exprs[0]}
+        if any(e.free_symbols for e in exprs):
+            raise ValueError("Write each answer as 'x = ...'")
+        return {"kind": "values", "values": exprs, **({"pm_expr": step["pm_expr"]} if "pm_expr" in step else {})}
 
-    parts = []
     for piece in pieces:
-        if piece.count("=") != 1:
+        if "=" not in piece and step["parts"]:  # "x = 5, 3": the 3 also means "x = 3"
+            left, rhs = step["parts"][-1][0], piece
+        elif piece.count("=") != 1:
             raise ValueError(f"'{piece}' should have exactly one '=' sign")
-        lhs, rhs = piece.split("=")
-        parts.append((_parse_expression(lhs), _parse_expression(rhs)))
-    return {"kind": "eq", "parts": parts}
+        else:
+            lhs, rhs = piece.split("=")
+            left = _parse_expression(lhs)
+        step["parts"] += [(left, right) for right in _with_pm(rhs, step)]
+    return step
 
 
 def _free_symbols(step):
-    """All letters used in a parsed step."""
+    """All letters (unknowns) used in a parsed step."""
     if step["kind"] == "expr":
         return step["expr"].free_symbols
+    if step["kind"] != "eq":  # values, formula, discriminant: no unknown to solve for
+        return set()
     return set().union(*[(lhs - rhs).free_symbols for lhs, rhs in step["parts"]])
 
 
@@ -131,8 +243,12 @@ def solution_set(step, var):
 
 
 def _meaning(step, var):
-    """What a step 'means': its solution set (equation) or the expression itself."""
-    return solution_set(step, var) if step["kind"] == "eq" else step["expr"]
+    """What a step 'means': its solution set (equation), its set of values, or the expression."""
+    if step["kind"] == "eq":
+        return solution_set(step, var)
+    if step["kind"] == "values":  # real values only, like solveset over the reals
+        return FiniteSet(*[v for v in step["values"] if v.is_real is not False])
+    return step["expr"]
 
 
 def _same_meaning(a, b):
@@ -153,10 +269,50 @@ def equivalent(prev, cur, var):
     True  -> cur says the same thing as prev (a valid step).
     False -> cur changed the meaning (a mistake).
     None  -> can't compare (an equation next to a plain expression).
+    Equations and value lines are both sets of solutions, so they can be compared.
     """
-    if prev["kind"] != cur["kind"]:
+    sets = ("eq", "values")
+    if not (prev["kind"] == cur["kind"] == "expr" or (prev["kind"] in sets and cur["kind"] in sets)):
         return None
     return _same_meaning(_meaning(prev, var), _meaning(cur, var))
+
+
+def is_side_line(step):
+    """The formula itself or a 'D = ...' line: checked on its own, never the new 'line before'."""
+    return step["kind"] in ("formula", "discriminant")
+
+
+def is_formula_line(step):
+    """Any line of quadratic-formula working."""
+    return is_side_line(step) or "coefficients" in step or "pm_expr" in step
+
+
+def coefficients_of(step, var):
+    """(a, b, c) of a quadratic line 'ax^2 + bx + c = 0' (any arrangement), else None."""
+    if "coefficients" in step:
+        return step["coefficients"]
+    if step["kind"] != "eq" or len(step["parts"]) != 1:
+        return None
+    lhs, rhs = step["parts"][0]
+    try:
+        poly = Poly(expand(lhs - rhs), var)
+    except PolynomialError:
+        return None
+    return tuple(poly.all_coeffs()) if poly.degree() == 2 else None
+
+
+def line_ok(before, step, var):
+    """
+    Is `step` a correct line to write after `before`?  True / False / None (can't tell).
+    Normal lines: same solutions (equivalent). The formula: written correctly.
+    A 'D = ...' line: every piece equals b^2 - 4ac for the a, b, c of `before`.
+    """
+    if step["kind"] == "formula":
+        return step["correct"]
+    if step["kind"] == "discriminant":
+        coeffs = coefficients_of(before, var)
+        return None if coeffs is None else formula.bad_discriminant_piece(step["pieces"], coeffs) is None
+    return equivalent(before, step, var)
 
 
 def is_solved_form(step, var):
@@ -254,6 +410,31 @@ def classify_error(prev, wrong, var):
     return "unknown"
 
 
+def classify_mistake(before, wrong, var):
+    """
+    Name ANY mistake, including quadratic-formula ones:
+      coefficient line that doesn't match       -> coefficient_error
+      the formula written wrongly               -> formula_error
+      'D = ...' or (p ± sqrt(q))/r line         -> formula.py names the wrong piece
+      everything else                           -> classify_error() above
+    """
+    if "coefficients" in wrong:
+        return "coefficient_error"
+    if wrong["kind"] == "formula":
+        return "formula_error"
+    coeffs = coefficients_of(before, var)
+    if wrong["kind"] == "discriminant":
+        piece = formula.bad_discriminant_piece(wrong["pieces"], coeffs) if coeffs else None
+        return formula.classify_discriminant_piece(piece, coeffs) if piece is not None else "unknown"
+    if "pm_expr" in wrong and coeffs:
+        found = formula.classify_formula_line(wrong["pm_expr"], coeffs)
+        if found:
+            return found[0]
+    if wrong["kind"] not in ("eq", "expr") or before["kind"] not in ("eq", "expr"):
+        return "unknown"
+    return classify_error(before, wrong, var)
+
+
 # ---------------------------------------------------------------------------
 # 4. Main entry point
 # ---------------------------------------------------------------------------
@@ -261,10 +442,23 @@ def classify_error(prev, wrong, var):
 # Short notes shown under each step. They never reveal the answer.
 NOTES = {
     "valid": "Correct: same solutions as the step before.",
+    "given": "Given: a, b and c match the equation.",
     "carried": "Follows correctly from the step before, but that step already had a mistake.",
     "first_error": "Something changed here: this step does not have the same solutions as the step before.",
     "new_error": "Another change in the solutions here.",
 }
+
+
+def _note(step, status):
+    """The note for a step, worded for formula lines where that reads better."""
+    error = status in ("first_error", "new_error")
+    if step["kind"] == "formula":
+        return "This is not the quadratic formula." if error else "The quadratic formula, written correctly."
+    if step["kind"] == "discriminant":
+        return "b^2 - 4ac is not worked out correctly here." if error else "Correct: b^2 - 4ac is worked out right."
+    if "coefficients" in step and error:
+        return "These are not the a, b and c of the equation."
+    return NOTES[status]
 
 
 def validate_steps(steps, question=None):
@@ -282,6 +476,7 @@ def validate_steps(steps, question=None):
         error_type        e.g. "sign_error", or None if there is no mistake
         error_before      text of the step the first mistake was compared with
                           (used by the Counterexample Lab), or None
+        last_line         text of the last readable line that is not a side line
         final_answer      "correct" | "incorrect" | "not_finished" | "unclear"
     """
     var = None
@@ -315,27 +510,38 @@ def validate_steps(steps, question=None):
             continue  # skip it; the next step is compared with the last readable one
 
         if prev is None:  # no question given: the first readable step is the start
+            if is_side_line(cur):
+                row["note"] = "Write the equation first, then this line can be checked."
+                continue
             row.update(status="valid", note="Starting point.")
             prev = start = cur
             prev_text = text
             continue
 
-        same = equivalent(prev, cur, var)
+        same = line_ok(prev, cur, var)
         if same is None:
-            row["note"] = "Can't compare an equation with an expression that has no '=' sign."
+            row["note"] = ("Write the equation (or a, b and c) before this line so it can be checked."
+                           if is_side_line(cur) else
+                           "Can't compare an equation with an expression that has no '=' sign.")
             continue
 
         if same:
-            status = "carried" if first_error else "valid"
+            if cur["kind"] == "formula":
+                status = "given"  # a correct formula is never "built on" an error
+            elif first_error:
+                status = "carried"
+            else:
+                status = "given" if "coefficients" in cur else "valid"
         elif first_error is None:
             status = "first_error"
             first_error = n
-            error_type = classify_error(prev, cur, var)
+            error_type = classify_mistake(prev, cur, var)
             error_before = prev_text
         else:
             status = "new_error"
-        row.update(status=status, note=NOTES[status])
-        prev, prev_text = cur, text
+        row.update(status=status, note=_note(cur, status))
+        if not is_side_line(cur):  # side lines never become the "line before"
+            prev, prev_text = cur, text
 
     # Final answer, judged on the last readable student step:
     #   different solutions from the question -> incorrect (whatever its form)
@@ -356,5 +562,6 @@ def validate_steps(steps, question=None):
         "first_error_step": first_error,
         "error_type": error_type,
         "error_before": error_before,
+        "last_line": prev_text if prev is not None else None,  # where the tutor carries on from
         "final_answer": final,
     }

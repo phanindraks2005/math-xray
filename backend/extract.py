@@ -4,21 +4,25 @@ extract.py - photo of the student's work -> structured steps (JSON).
 The LLM only READS the handwriting here. It must copy mistakes exactly as
 written; judging them is SymPy's job (validate.py).
 
-Output shape (same for real photos and for the cached samples):
+Output shape:
 {
-  "question": "Solve x² - 5x + 6 = 0",        as printed on the page
-  "question_sympy": "x**2 - 5*x + 6 = 0",      what validate.py checks against
+  "question": "Solve x² - 8x + 15 = 0",       as printed on the page
+  "question_sympy": "x**2 - 8*x + 15 = 0",     what validate.py checks against
   "steps": [{"n": 1, "raw": "...", "sympy": "...", "confidence": 0.95,
              "needs_confirm": False}, ...],
-  "source": "llm" or "mock",
-  "model": the Gemini model that read the photo (None for samples),
-  "warning": None or a message to show in the UI
+  "source": "llm" | "llm-cached" | "sample" | "none",
+  "model": the Gemini model that read the photo (None otherwise),
+  "warning": None or a short, friendly message for the UI
 }
 
-MOCK MODE: if MOCK=1 in .env, or the LLM fails, we load samples/<name>.json
-instead, so the demo never breaks.
+  llm         Gemini read the photo just now (and we saved the reading)
+  llm-cached  the same photo was read before: loaded from cache/, NO API call
+  sample      a saved example picked from the dropdown (no photo involved)
+  none        the photo could not be read: empty steps so the student can
+              type their working by hand. We never swap in a sample silently.
 """
 
+import hashlib
 import json
 import logging
 import mimetypes
@@ -28,12 +32,25 @@ from pathlib import Path
 
 from backend.llm import LLMError, ask_llm, is_mock
 
-SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
+log = logging.getLogger("math_xray.extract")
+
+ROOT = Path(__file__).resolve().parent.parent
+SAMPLES_DIR = ROOT / "samples"
+CACHE_DIR = ROOT / "cache"  # saved Gemini readings (not committed: see .gitignore)
 DEFAULT_SAMPLE = "sign_error"
 CONFIRM_BELOW = 0.7  # steps read with less confidence than this are shown grey: "Please confirm"
 
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
+
+# Messages shown to the student. Raw error text is only ever written to the server log.
+MESSAGES = {
+    "busy": "Couldn't read your photo right now: the AI service is busy or out of free quota. "
+            "You can type your steps below, or try a sample.",
+    "offline": "Photo reading is switched off (offline demo mode). "
+               "You can type your steps below, or try a sample.",
+    "sample": "Sample: these steps are a saved example, not read from a photo.",
+}
 
 PROMPT = """You are reading a photo of a Class 10 student's maths work: a question
 (a quadratic equation) and the student's handwritten attempt at solving it.
@@ -56,6 +73,12 @@ Rules:
 - One entry per line of working, top to bottom, numbered from 1.
 - "sympy": use ** for powers, * for multiplication and = for equals. When a line
   gives several answers, write them like "x = 4 or x = -1".
+- Quadratic formula working:
+  - keep a line like "a = 1, b = -8, c = 15" as its own step, written exactly like that;
+  - write plus-or-minus as ±, square roots as sqrt(...), and put the top and the
+    bottom of every fraction in brackets, e.g. "x = (8 ± sqrt(64 - 60))/(2*1)";
+  - write the discriminant like "D = b**2 - 4*a*c = 64 - 60 = 4";
+  - write "x1,2 =" or "x₁,₂ =" as "x =".
 - "confidence" (0 to 1): how sure you are that you read that line correctly.
   Messy, smudged or ambiguous handwriting: below 0.7. Guessing: below 0.4.
 - If you cannot read the question, use "" for "question" and "question_sympy".
@@ -64,7 +87,7 @@ Rules:
 
 
 # ---------------------------------------------------------------------------
-# Checking the JSON (from the LLM or from a sample file)
+# Checking the JSON (from the LLM, the cache or a sample file)
 # ---------------------------------------------------------------------------
 
 def check_extraction(data):
@@ -106,7 +129,7 @@ def check_extraction(data):
 
 
 # ---------------------------------------------------------------------------
-# Samples (mock mode)
+# Samples (only when picked from the dropdown)
 # ---------------------------------------------------------------------------
 
 def list_samples():
@@ -122,6 +145,39 @@ def load_sample(name):
     if not path.exists():
         raise ValueError(f"No sample called '{name}'. Available: {', '.join(list_samples())}")
     return check_extraction(json.loads(path.read_text(encoding="utf-8")))
+
+
+# ---------------------------------------------------------------------------
+# Cache of real readings: the same photo is never sent to Gemini twice
+# ---------------------------------------------------------------------------
+
+def _cache_path(image_bytes):
+    return CACHE_DIR / f"{hashlib.sha256(image_bytes).hexdigest()}.json"
+
+
+def load_cached(image_bytes):
+    """A saved reading of exactly this image, or None."""
+    path = _cache_path(image_bytes)
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        result = check_extraction(data)
+    except (OSError, ValueError) as e:  # damaged cache file: ignore it
+        log.warning("Ignoring cache file %s: %s", path.name, e)
+        return None
+    result["model"] = data.get("model")
+    return result
+
+
+def save_cached(image_bytes, result):
+    """Save a successful reading. A failure here must never break the app."""
+    keep = {key: result[key] for key in ("question", "question_sympy", "steps", "model")}
+    try:
+        CACHE_DIR.mkdir(exist_ok=True)
+        _cache_path(image_bytes).write_text(json.dumps(keep, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError as e:
+        log.warning("Could not save the reading to the cache: %s", e)
 
 
 # ---------------------------------------------------------------------------
@@ -153,41 +209,50 @@ def _extract_with_llm(image_bytes, mime_type):
     raise LLMError(f"Gemini did not return valid JSON after 2 tries: {problem}")
 
 
+def _type_it_yourself(message):
+    """Nothing could be read: empty steps, so the student can type their working."""
+    return {"question": "", "question_sympy": "", "steps": [], "source": "none", "model": None,
+            "warning": message}
+
+
 def extract(image_bytes=None, mime_type="image/jpeg", sample=DEFAULT_SAMPLE):
     """
-    Main entry point: photo -> steps.
-
-    Uses the cached sample instead of the LLM when MOCK=1, when no photo is
-    given, or when the LLM fails. Raises ValueError only for a bad upload
-    (wrong file type, too big) or a bad sample name.
+    Main entry point.
+      no photo -> the chosen sample (only ever when the student picked one)
+      photo    -> cached reading, else Gemini, else empty steps to type by hand
+    Raises ValueError only for a bad upload (wrong type, too big) or a bad sample name.
     """
-    if image_bytes is not None:
-        check_image(image_bytes, mime_type)  # a bad file is always reported, even in mock mode
-
-    if is_mock() or image_bytes is None:
+    if image_bytes is None:
         result = load_sample(sample)
-        result.update(source="mock", model=None,
-                      warning=f"Demo mode: showing the saved example '{sample}'.")
+        result.update(source="sample", model=None, warning=MESSAGES["sample"])
         return result
+
+    check_image(image_bytes, mime_type)
+
+    cached = load_cached(image_bytes)
+    if cached:  # read before: no API call at all
+        cached.update(source="llm-cached", warning=None)
+        return cached
+
+    if is_mock():
+        return _type_it_yourself(MESSAGES["offline"])
 
     try:
         result = _extract_with_llm(image_bytes, mime_type)
-        result.update(source="llm", warning=None)
     except LLMError as e:
-        result = load_sample(sample)
-        result.update(
-            source="mock",
-            model=None,
-            warning=f"Could not read the photo ({e}). Showing the saved example '{sample}' instead.",
-        )
+        log.warning("Could not read the photo: %s", e)  # full reason: server log only
+        return _type_it_yourself(MESSAGES["busy"])
+
+    save_cached(image_bytes, result)
+    result.update(source="llm", warning=None)
     return result
 
 
 # Try it from the command line:  python -m backend.extract path/to/photo.jpg
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     if len(sys.argv) != 2:
         sys.exit("Usage: python -m backend.extract path/to/photo.jpg")
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     photo = Path(sys.argv[1])
     mime = mimetypes.guess_type(photo.name)[0] or "application/octet-stream"
     print(json.dumps(extract(photo.read_bytes(), mime), indent=2, ensure_ascii=False))

@@ -1,8 +1,9 @@
 # Secrets: never commit real keys
 .env
 
-# Personal test photos of student work: keep them local
+# Personal test photos of student work, and saved Gemini readings of them: keep them local
 photos/
+cache/
 
 # Local editor / assistant settings
 .claude/

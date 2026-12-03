@@ -33,21 +33,35 @@ def test_home_page_is_served():
     assert r.status_code == 200 and "Math X-Ray" in r.text
 
 
-def test_status_reports_mock_mode_and_samples():
+def test_status_reports_mock_mode_models_and_samples():
     data = client.get("/api/status").json()
     assert data["mock"] is True
+    assert data["models_total"] == 5 and data["models_available"] <= 5
     assert data["samples"] == ["correct", "sign_error", "zero_product"]
 
 
 def test_try_a_sample():
     data = client.post("/api/extract", data={"sample": "zero_product"}).json()
-    assert data["source"] == "mock" and "saved example" in data["warning"]
+    assert data["source"] == "sample" and data["warning"].startswith("Sample")
     assert [s["needs_confirm"] for s in data["steps"]] == [False, False, True, False]
 
 
-def test_uploaded_photo_in_mock_mode_shows_a_sample_with_a_warning():
+def test_uploaded_photo_that_cannot_be_read_gives_empty_steps_not_a_sample(tmp_path, monkeypatch):
+    from backend import extract as ex
+    monkeypatch.setattr(ex, "CACHE_DIR", tmp_path)       # make sure nothing is cached
     r = client.post("/api/extract", files={"photo": ("work.jpg", b"jpeg-bytes", "image/jpeg")})
-    assert r.status_code == 200 and r.json()["warning"]
+    data = r.json()
+    assert r.status_code == 200 and data["source"] == "none" and data["steps"] == []
+    assert "type your steps" in data["warning"]
+
+
+def test_typed_formula_working_end_to_end():
+    data = check(["x^2 - 8x + 15 = 0", "a = 1, b = -8, c = 15", "x = (-8 ± sqrt(64 - 60))/2"],
+                 question="x^2 - 8x + 15 = 0")
+    assert [s["status"] for s in data["validation"]["steps"]] == ["valid", "given", "first_error"]
+    cx = data["tutor"]["counterexample"]
+    assert cx["kind"] == "piece_check" and "-(-8)" in cx["message"]
+    assert "expected" not in cx and "secret" not in cx   # the corrected value stays on the server
 
 
 def test_wrong_file_type_gets_a_clear_message():

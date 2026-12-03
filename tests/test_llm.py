@@ -1,5 +1,5 @@
 """
-Tests for backend/llm.py: retries and the fallback model.
+Tests for backend/llm.py: quota-aware model rotation.
 A fake Gemini client is used, so no real API calls are made. Run with:  pytest
 """
 
@@ -11,17 +11,24 @@ from google.genai import errors
 from backend import llm
 from backend.llm import LLMError
 
-BUSY = errors.ServerError(503, {"error": {"code": 503, "message": "busy", "status": "UNAVAILABLE"}})
-NO_MODEL = errors.ClientError(404, {"error": {"code": 404, "message": "no model", "status": "NOT_FOUND"}})
+
+def api_error(kind, code, status):
+    return kind(code, {"error": {"code": code, "message": status.lower(), "status": status}})
+
+
+BUSY = api_error(errors.ServerError, 503, "UNAVAILABLE")
+QUOTA = api_error(errors.ClientError, 429, "RESOURCE_EXHAUSTED")
+NOT_FOUND = api_error(errors.ClientError, 404, "NOT_FOUND")
+BAD_KEY = api_error(errors.ClientError, 400, "INVALID_ARGUMENT")
+TIMEOUT = TimeoutError("read timed out")
 
 
 @pytest.fixture(autouse=True)
 def setup(monkeypatch):
-    """LLM on, known model names, and no real waiting between retries."""
+    """LLM on, three known models, a fresh 'exhausted' set, and no real waiting."""
     monkeypatch.setenv("MOCK", "0")
-    monkeypatch.setenv("GEMINI_MODEL", "main-model")
-    monkeypatch.setenv("GEMINI_FALLBACK_MODEL", "backup-model")
-    monkeypatch.setenv("GEMINI_HINT_MODEL", "hint-model")
+    monkeypatch.setenv("GEMINI_MODELS", "strong, middle, light")
+    monkeypatch.setattr(llm, "exhausted", set())
     monkeypatch.setattr(llm.time, "sleep", lambda seconds: None)
 
 
@@ -47,70 +54,94 @@ def fake_gemini(monkeypatch, outcomes):
 
 
 def timeouts_used():
-    """Timeout (ms) of each request the fake Gemini received."""
     return llm._get_client().timeouts
 
 
-def test_answer_from_main_model(monkeypatch):
-    calls = fake_gemini(monkeypatch, {"main-model": ["OK"]})
-    assert llm.ask_llm("hi") == ("OK", "main-model")
-    assert calls == ["main-model"]
+# --- Photos: strongest model first ----------------------------------------------------
+
+def test_first_model_answers(monkeypatch):
+    calls = fake_gemini(monkeypatch, {"strong": ["OK"]})
+    assert llm.ask_llm("hi") == ("OK", "strong")
+    assert calls == ["strong"] and timeouts_used() == [60_000]
 
 
-def test_busy_model_is_retried(monkeypatch):
-    calls = fake_gemini(monkeypatch, {"main-model": [BUSY, BUSY, "OK"]})
-    assert llm.ask_llm("hi") == ("OK", "main-model")
-    assert calls == ["main-model"] * 3
+def test_busy_model_gets_one_retry_then_the_next_model(monkeypatch):
+    calls = fake_gemini(monkeypatch, {"strong": [BUSY, BUSY], "middle": ["OK"]})
+    assert llm.ask_llm("hi") == ("OK", "middle")
+    assert calls == ["strong", "strong", "middle"]
+    assert llm.exhausted == set()  # busy is temporary: not marked exhausted
 
 
-def test_falls_back_when_main_model_stays_busy(monkeypatch):
-    calls = fake_gemini(monkeypatch, {"main-model": [BUSY, BUSY, BUSY], "backup-model": ["OK"]})
-    assert llm.ask_llm("hi") == ("OK", "backup-model")
-    assert calls == ["main-model"] * 3 + ["backup-model"]
+def test_quota_error_skips_the_model_for_the_rest_of_the_run(monkeypatch):
+    calls = fake_gemini(monkeypatch, {"strong": [QUOTA], "middle": ["first", "second"]})
+    assert llm.ask_llm("hi") == ("first", "middle")
+    assert llm.ask_llm("hi again") == ("second", "middle")   # "strong" is not tried again
+    assert calls == ["strong", "middle", "middle"]
+    assert llm.available_models() == ["middle", "light"]
 
 
-def test_gives_up_when_both_models_stay_busy(monkeypatch):
-    fake_gemini(monkeypatch, {"main-model": [BUSY] * 3, "backup-model": [BUSY] * 3})
-    with pytest.raises(LLMError, match="main-model, backup-model"):
-        llm.ask_llm("hi")
+def test_unavailable_model_is_skipped_too(monkeypatch):
+    calls = fake_gemini(monkeypatch, {"strong": [NOT_FOUND], "middle": ["OK"]})
+    assert llm.ask_llm("hi") == ("OK", "middle")
+    assert "strong" in llm.exhausted
 
 
-def test_client_errors_are_not_retried(monkeypatch):
-    # A 4xx (bad key, unknown model) won't fix itself, so fail at once with a clear message.
-    calls = fake_gemini(monkeypatch, {"main-model": [NO_MODEL]})
-    with pytest.raises(LLMError, match="404"):
-        llm.ask_llm("hi")
-    assert calls == ["main-model"]
+def test_photo_timeout_moves_on_to_the_next_model(monkeypatch):
+    calls = fake_gemini(monkeypatch, {"strong": [TIMEOUT], "middle": ["OK"]})
+    assert llm.ask_llm("hi") == ("OK", "middle")
 
 
-def test_photo_requests_use_the_long_timeout(monkeypatch):
-    fake_gemini(monkeypatch, {"main-model": ["OK"]})
-    llm.ask_llm("hi")
-    assert timeouts_used() == [60_000]
-
-
-# --- Hints: one quick model, 1 retry, 10 s timeout ------------------------------------
-
-def test_hint_uses_the_hint_model_and_short_timeout(monkeypatch):
-    calls = fake_gemini(monkeypatch, {"hint-model": ["Look at step 2."]})
-    assert llm.ask_llm("hint please", for_hint=True) == ("Look at step 2.", "hint-model")
-    assert calls == ["hint-model"] and timeouts_used() == [10_000]  # Gemini's minimum is 10 s
-
-
-def test_hint_retries_once_then_gives_up(monkeypatch):
-    # No fallback model and only 1 retry for hints: the tutor then uses a template.
-    calls = fake_gemini(monkeypatch, {"hint-model": [BUSY, BUSY, "too late"]})
+def test_bad_request_stops_at_once(monkeypatch):
+    calls = fake_gemini(monkeypatch, {"strong": [BAD_KEY]})
     with pytest.raises(LLMError):
-        llm.ask_llm("hint please", for_hint=True)
-    assert calls == ["hint-model", "hint-model"]
+        llm.ask_llm("hi")
+    assert calls == ["strong"]
 
 
-def test_default_model_names(monkeypatch):
-    monkeypatch.delenv("GEMINI_MODEL")
-    monkeypatch.delenv("GEMINI_FALLBACK_MODEL")
-    monkeypatch.delenv("GEMINI_HINT_MODEL")
-    assert llm.models_to_try() == ["gemini-3.5-flash", "gemini-3.8-flash"]
-    assert llm.hint_model() == "gemini-3.5-flash-lite"
+def test_all_models_exhausted_fails_without_any_call(monkeypatch):
+    calls = fake_gemini(monkeypatch, {})
+    llm.exhausted.update({"strong", "middle", "light"})
+    with pytest.raises(LLMError, match="quota"):
+        llm.ask_llm("hi")
+    assert calls == []
+
+
+# --- Hints: lightest model first, one try each, short timeout --------------------------
+
+def test_hint_starts_with_the_lightest_model(monkeypatch):
+    calls = fake_gemini(monkeypatch, {"light": ["Look at step 2."]})
+    assert llm.ask_llm("hint", for_hint=True) == ("Look at step 2.", "light")
+    assert timeouts_used() == [10_000]
+
+
+def test_busy_hint_model_is_not_retried(monkeypatch):
+    calls = fake_gemini(monkeypatch, {"light": [BUSY], "middle": ["OK"]})
+    assert llm.ask_llm("hint", for_hint=True) == ("OK", "middle")
+    assert calls == ["light", "middle"]
+
+
+def test_hint_timeout_gives_up_at_once(monkeypatch):
+    # Waiting 10 s for every model would be far too slow: the tutor uses a template instead.
+    calls = fake_gemini(monkeypatch, {"light": [TIMEOUT]})
+    with pytest.raises(LLMError):
+        llm.ask_llm("hint", for_hint=True)
+    assert calls == ["light"]
+
+
+# --- Settings ---------------------------------------------------------------------------
+
+def test_default_model_list(monkeypatch):
+    monkeypatch.delenv("GEMINI_MODELS")
+    assert llm.model_list() == ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.7-flash",
+                                "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+
+
+def test_mock_mode_never_calls(monkeypatch):
+    monkeypatch.setenv("MOCK", "1")
+    calls = fake_gemini(monkeypatch, {})
+    with pytest.raises(LLMError):
+        llm.ask_llm("hi")
+    assert calls == []
 
 
 def test_missing_api_key_gives_clear_error(monkeypatch):

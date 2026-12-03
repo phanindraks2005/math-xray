@@ -3,17 +3,23 @@ llm.py - the ONLY file that talks to the LLM provider (Google Gemini).
 
 The LLM has exactly two jobs in this app:
   1. read handwriting from a photo   (used by extract.py)
-  2. write hint text                 (used by tutor.py, Phase 4)
+  2. write hint text                 (used by tutor.py)
 It NEVER decides whether maths is correct - SymPy does that (validate.py).
 
 To switch provider (e.g. to Claude or OpenAI), rewrite ask_llm() below.
 Nothing else in the app needs to change.
 
-Two settings:
-  * Reading photos (default): main model, then a fallback model, 2 retries each,
-    60 s timeout. Slow is fine here - a good reading matters most.
-  * Hints (for_hint=True): one quick model, 1 retry, 10 s timeout. If it fails,
-    tutor.py shows a safe template hint instead, so the student never waits long.
+FREE TIER: each Gemini model allows only a few requests per day. So we keep a
+list of models (GEMINI_MODELS in .env) and rotate through them:
+  * 429 "quota used up" -> remember the model as exhausted for the rest of this
+    server run and move straight on to the next model
+  * 503 "busy"          -> photos: one short retry, then the next model
+                           hints:  the next model at once (no waiting)
+  * timeout             -> photos: the next model; hints: stop (template hint)
+  * other errors (bad key, bad request) -> stop: another model won't fix them
+Photos try the list in order (strongest first). Hints try it in reverse
+(lightest first), so the strong models' daily quota is kept for reading photos.
+Full error details are logged on the server only, never shown to the student.
 """
 
 import logging
@@ -22,22 +28,20 @@ import time
 
 from dotenv import load_dotenv
 
-load_dotenv()  # reads LLM_API_KEY, MOCK and the model names from the .env file
+load_dotenv()  # reads LLM_API_KEY, MOCK and GEMINI_MODELS from the .env file
 
 log = logging.getLogger("math_xray.llm")
 
-DEFAULT_MODEL = "gemini-3.5-flash"
-DEFAULT_FALLBACK_MODEL = "gemini-3.8-flash"
-DEFAULT_HINT_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_MODELS = "gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash-lite"
+TIMEOUT_MS = 60_000       # photos: wait up to 60 s for one request
+HINT_TIMEOUT_MS = 10_000  # hints: 10 s (Gemini refuses deadlines under 10 s)
+BUSY_RETRY_WAIT = 2       # photos: seconds to wait before the one retry of a busy model
 
-TIMEOUT_MS = 60_000   # photos: give up on a single request after 60 seconds
-RETRY_WAITS = [2, 5]  # photos: if busy, wait 2s and retry, then 5s and retry once more
-HINT_TIMEOUT_MS = 10_000  # hints: give up after 10 s (Gemini refuses deadlines under 10 s)
-HINT_RETRY_WAITS = [1]   # hints: if busy, wait 1s and retry once
+exhausted = set()  # models that said "quota used up" (or "not available") during this server run
 
 
 class LLMError(Exception):
-    """Any problem talking to the LLM (no key, network down, quota, ...)."""
+    """Any problem talking to the LLM. The message is for the server log, not the student."""
 
 
 def is_mock():
@@ -45,16 +49,15 @@ def is_mock():
     return os.getenv("MOCK", "0").strip() == "1"
 
 
-def models_to_try():
-    """[main model, fallback model] from .env (GEMINI_MODEL, GEMINI_FALLBACK_MODEL)."""
-    main = os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
-    fallback = os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or DEFAULT_FALLBACK_MODEL
-    return [main] if fallback == main else [main, fallback]
+def model_list():
+    """All models from GEMINI_MODELS in .env (comma-separated, strongest first)."""
+    raw = os.getenv("GEMINI_MODELS", "").strip() or DEFAULT_MODELS
+    return [m.strip() for m in raw.split(",") if m.strip()]
 
 
-def hint_model():
-    """The quick model used for hints (GEMINI_HINT_MODEL in .env)."""
-    return os.getenv("GEMINI_HINT_MODEL", "").strip() or DEFAULT_HINT_MODEL
+def available_models():
+    """Models not yet marked as exhausted in this server run."""
+    return [m for m in model_list() if m not in exhausted]
 
 
 _client = None  # created on first use, then reused
@@ -67,28 +70,46 @@ def _get_client():
         if not key or key == "your-key-here":
             raise LLMError("No API key: set LLM_API_KEY in the .env file (or set MOCK=1).")
         from google import genai  # imported here so tests/mock mode work without it
-        from google.genai import types
-        _client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=TIMEOUT_MS))
+        _client = genai.Client(api_key=key)
     return _client
 
 
-def _call_with_retries(model, contents, config, waits):
+def _try_model(model, contents, config, for_hint):
     """
-    Call one model. If Gemini says it is busy (5xx), wait and try again
-    (waits = seconds to wait before each retry).
-    Raises the last ServerError if it is still busy after all tries.
-    Other errors (bad key, unknown model: 4xx) are raised at once - retrying won't fix them.
+    Ask ONE model. Returns (text, model) on success, or None to move on to the
+    next model. Raises LLMError when no other model could do better.
     """
     from google.genai import errors
 
-    for attempt, wait in enumerate(waits + [None], start=1):
+    busy_retries = 0 if for_hint else 1
+    for attempt in range(busy_retries + 1):
         try:
-            return _get_client().models.generate_content(model=model, contents=contents, config=config)
-        except errors.ServerError as e:
-            if wait is None:
-                raise
-            log.warning("%s is busy (attempt %d: %s). Retrying in %ss.", model, attempt, e.code, wait)
-            time.sleep(wait)
+            response = _get_client().models.generate_content(model=model, contents=contents, config=config)
+        except LLMError:
+            raise
+        except errors.ClientError as e:  # 4xx: a problem with this request
+            if e.code in (404, 429):  # quota used up / model not offered to this key
+                exhausted.add(model)
+                log.warning("%s skipped for the rest of this run (%s): %s", model, e.code, e)
+                return None
+            log.error("Gemini refused the request (%s): %s", model, e)
+            raise LLMError(f"Gemini refused the request ({e.code})") from e
+        except errors.ServerError as e:  # 5xx: busy or down
+            log.warning("%s is busy (attempt %d): %s", model, attempt + 1, e)
+            if attempt < busy_retries:
+                time.sleep(BUSY_RETRY_WAIT)
+            continue
+        except Exception as e:  # timeout or network problem
+            log.warning("%s did not answer: %s: %s", model, type(e).__name__, e)
+            if for_hint:
+                raise LLMError("Gemini is too slow right now") from e
+            return None
+
+        if not response.text:
+            raise LLMError(f"{model} returned an empty reply (it may have been blocked)")
+        log.info("Answered by %s", model)
+        return response.text, model
+    return None  # still busy after the retry
 
 
 def ask_llm(prompt, image_bytes=None, mime_type="image/jpeg", json_output=False, for_hint=False):
@@ -97,45 +118,31 @@ def ask_llm(prompt, image_bytes=None, mime_type="image/jpeg", json_output=False,
 
     Returns (reply_text, model_that_answered).
     json_output=True asks Gemini to reply with JSON only (we still check it ourselves).
-    for_hint=True uses the quick hint settings (one model, 1 retry, 10 s timeout).
-    Raises LLMError with a clear message if anything goes wrong.
+    for_hint=True: lightest model first, one try per model, 10 s timeout.
+    Raises LLMError if no model could answer (the caller then uses a fallback).
     """
     if is_mock():
         raise LLMError("MOCK=1 is set, so the LLM is switched off.")
 
-    from google.genai import errors, types
+    from google.genai import types
+
+    models = available_models()
+    if for_hint:
+        models = models[::-1]  # lightest first: save the strong models for photos
+    if not models:
+        raise LLMError("Every Gemini model has used up its free quota for now.")
 
     contents = [prompt]
     if image_bytes is not None:
         contents.insert(0, types.Part.from_bytes(data=image_bytes, mime_type=mime_type))
-
-    if for_hint:
-        models, waits, timeout = [hint_model()], HINT_RETRY_WAITS, HINT_TIMEOUT_MS
-    else:
-        models, waits, timeout = models_to_try(), RETRY_WAITS, TIMEOUT_MS
-
     config = types.GenerateContentConfig(
         temperature=0.2,  # low = more careful and repeatable
         response_mime_type="application/json" if json_output else "text/plain",
-        http_options=types.HttpOptions(timeout=timeout),
+        http_options=types.HttpOptions(timeout=HINT_TIMEOUT_MS if for_hint else TIMEOUT_MS),
     )
 
     for model in models:
-        try:
-            response = _call_with_retries(model, contents, config, waits)
-        except errors.ServerError as e:  # still busy after retries: try the next model
-            log.warning("%s still busy after %d tries, moving on.", model, len(waits) + 1)
-            busy_error = e
-            continue
-        except LLMError:
-            raise
-        except Exception as e:  # network error, bad key, unknown model, quota exceeded, ...
-            raise LLMError(f"Gemini request failed ({model}): {type(e).__name__}: {e}") from e
-
-        text = response.text
-        if not text:
-            raise LLMError(f"Gemini ({model}) returned an empty reply (it may have been blocked).")
-        log.info("Answered by %s", model)
-        return text, model
-
-    raise LLMError(f"Gemini is busy or down (tried {', '.join(models)}): {busy_error}")
+        answer = _try_model(model, contents, config, for_hint)
+        if answer:
+            return answer
+    raise LLMError(f"No Gemini model could answer (tried {', '.join(models)}).")
