@@ -185,6 +185,7 @@
              class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-navy-600 bg-navy-950 px-4 py-7 text-center transition-colors duration-150 hover:border-primary-hover">
         <svg data-icon="upload" class="h-7 w-7 text-blue-400"></svg>
         <span class="text-sm font-semibold text-slate-100">Upload a photo of your working</span>
+        <span class="text-xs text-slate-400">Drag, drop or paste (Ctrl+V)</span>
         <span class="text-xs text-slate-400">JPG, PNG, WEBP or HEIC, up to 10 MB</span>
       </label>
       <input id="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" class="sr-only">
@@ -1248,6 +1249,17 @@ window.addEventListener("DOMContentLoaded", async () => {
     e.preventDefault();
     zone.classList.remove("border-blue-500");
     uploadPhoto(e.dataTransfer.files[0]);
+  });
+
+  // Paste a photo with Ctrl+V anywhere on the page. Inside a text box,
+  // let the browser paste text as normal.
+  document.addEventListener("paste", (e) => {
+    const t = e.target;
+    if (t.closest && t.closest("input, textarea, [contenteditable]")) return;
+    const item = [...e.clipboardData.items].find((i) => i.type.startsWith("image/"));
+    if (!item) return;
+    e.preventDefault();
+    uploadPhoto(item.getAsFile());
   });
 
   document.querySelectorAll("svg[data-icon]").forEach((svg) => drawIcon(svg, svg.dataset.icon));
