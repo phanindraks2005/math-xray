@@ -17,6 +17,10 @@ def no_real_gemini(monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "")
     monkeypatch.setattr(llm, "_client", None)
 
+    def no_real_client():  # a test that sets a fake key still can't reach Gemini
+        raise llm.LLMError("Tests never create a real Gemini client.")
+    monkeypatch.setattr(llm, "_get_client", no_real_client)
+
 
 @pytest.fixture(autouse=True)
 def temporary_database(monkeypatch, tmp_path):

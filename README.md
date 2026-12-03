@@ -164,7 +164,9 @@ For a tutor that tells a student "this line is wrong", that is not acceptable. S
 
 ## Setup
 
-Needs **Python 3.10+**. On Windows (PowerShell), from the project folder:
+Needs **Python 3.10+**. From the project folder:
+
+Windows (PowerShell):
 
 ```powershell
 python -m venv .venv
@@ -172,22 +174,36 @@ python -m venv .venv
 Copy-Item .env.example .env
 ```
 
+macOS / Linux:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+cp .env.example .env
+```
+
 Open `.env` and paste your Gemini API key after `LLM_API_KEY=`
 (get one at https://aistudio.google.com). Never commit `.env`; it is in `.gitignore`.
 
-On macOS / Linux use `.venv/bin/python` instead of `.venv\Scripts\python`, and
-`cp .env.example .env`.
+**No key? It still runs.** With no `.env` (or no key in it) the app starts in offline
+demo mode by itself and says so in a banner: pick a saved example or type your steps,
+and the full check and tutor work (hints come from templates). Only photo reading needs a key.
 
 ### Run
 
 ```powershell
-.venv\Scripts\python -m uvicorn backend.main:app --reload
+.venv\Scripts\python -m uvicorn backend.main:app --reload     # Windows
+```
+
+```bash
+.venv/bin/python -m uvicorn backend.main:app --reload         # macOS / Linux
 ```
 
 Open http://127.0.0.1:8000.
 
-**Offline demo (no API calls at all):** set `MOCK=1` in `.env`. You can still pick a
-sample, type steps by hand, and get the full check and tutor (hints come from templates).
+**Offline demo (no API calls at all):** set `MOCK=1` in `.env`, or simply have no API key.
+You can still pick a sample, type steps by hand, and get the full check and tutor (hints
+come from templates).
 
 ### Settings (`.env`)
 
@@ -195,12 +211,16 @@ sample, type steps by hand, and get the full check and tutor (hints come from te
 |---|---|
 | `LLM_API_KEY` | Your Gemini API key |
 | `GEMINI_MODELS` | Comma-separated models, strongest first. Photos use this order; hints the reverse. |
-| `MOCK` | `1` = never call Gemini (offline demo), `0` = normal |
+| `MOCK` | `1` = never call Gemini (offline demo), `0` = normal. With no key, offline demo is automatic. |
 
 ### Test
 
 ```powershell
-.venv\Scripts\python -m pytest
+.venv\Scripts\python -m pytest     # Windows
+```
+
+```bash
+.venv/bin/python -m pytest         # macOS / Linux
 ```
 
 About 360 tests. They never call Gemini: a fake is used, and `tests/conftest.py`
@@ -210,7 +230,11 @@ of real photos that were once mis-marked.
 Read one photo from the command line (this **does** call Gemini, unless it is cached):
 
 ```powershell
-.venv\Scripts\python -m backend.extract C:\path\to\photo.jpg
+.venv\Scripts\python -m backend.extract C:\path\to\photo.jpg     # Windows
+```
+
+```bash
+.venv/bin/python -m backend.extract /path/to/photo.jpg           # macOS / Linux
 ```
 
 ---

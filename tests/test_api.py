@@ -35,9 +35,19 @@ def test_home_page_is_served():
 
 def test_status_reports_mock_mode_models_and_samples():
     data = client.get("/api/status").json()
-    assert data["mock"] is True
+    assert data["mock"] is True and data["mock_reason"] == "MOCK=1"
     assert data["models_total"] == 5 and data["models_available"] <= 5
     assert data["samples"] == ["correct", "sign_error", "zero_product"]
+
+
+def test_no_key_and_no_mock_setting_means_offline_demo(monkeypatch):
+    monkeypatch.delenv("MOCK", raising=False)   # like a fresh clone: no .env at all
+    monkeypatch.setenv("LLM_API_KEY", "")
+    data = client.get("/api/status").json()
+    assert data["mock"] is True and data["mock_reason"] == "no API key"
+    png = bytes([0x89]) + b"PNG" + bytes([13, 10, 26, 10]) + b"0" * 100   # a PNG header, then filler
+    r = client.post("/api/extract", files={"photo": ("p.png", png, "image/png")})
+    assert r.status_code == 200 and r.json()["source"] == "none"   # type-it-yourself, no crash
 
 
 def test_try_a_sample():

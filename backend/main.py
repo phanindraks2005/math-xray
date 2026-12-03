@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from backend import db, languages, misconceptions, predictor, recall
 from backend import extract as ex
-from backend.llm import available_models, is_mock, model_list
+from backend.llm import available_models, is_mock, mock_reason, model_list
 from backend.tutor import LEVEL_NAMES, respond, set_language, start_tutoring
 from backend.validate import validate_steps
 
@@ -123,7 +123,7 @@ def home():
 @app.get("/api/status")
 def status():
     """Lets the page show offline mode or how many free-tier models are left, and list the samples."""
-    return {"mock": is_mock(), "models_total": len(model_list()),
+    return {"mock": is_mock(), "mock_reason": mock_reason(), "models_total": len(model_list()),
             "models_available": len(available_models()), "samples": ex.list_samples()}
 
 

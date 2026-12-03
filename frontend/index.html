@@ -525,13 +525,17 @@ function renderBanners() {
   };
 
   if (app.error) add("error", app.error, () => { app.error = null; renderBanners(); });
+  // Offline demo: shown from the start, so a reviewer with no API key knows what works
+  if (app.status && app.status.mock_reason === "no API key") {
+    add("info", "Offline demo: no Gemini API key was found (no .env file?). Photos can't be read, so pick a saved example or type your steps. Checking and hints work fully offline.");
+  } else if (app.status && app.status.mock) {
+    add("info", "Offline demo mode (MOCK=1): photos are not read and hints come from built-in templates, not from Gemini.");
+  }
   if (app.warning) add("info", app.warning);
-  if (app.tutor) {
+  if (app.tutor && !(app.status && app.status.mock)) {
     const templated = app.tutor.messages.filter((m) => m.level !== null && m.source === "template").length;
     if (templated) {
-      add("info", app.status && app.status.mock
-        ? "Offline demo mode: hints come from built-in templates, not from Gemini."
-        : `Gemini was not available (busy or too slow), so ${templated} hint${templated > 1 ? "s" : ""} came from built-in templates.`);
+      add("info", `Gemini was not available (busy or too slow), so ${templated} hint${templated > 1 ? "s" : ""} came from built-in templates.`);
     }
   }
 }
@@ -883,7 +887,7 @@ async function refreshStatus() {
   const s = app.status, pill = $("modePill");
   let text, cls;
   if (s.mock) {
-    [text, cls] = ["Offline demo (MOCK=1)", "text-muted"];
+    [text, cls] = [`Offline demo (${s.mock_reason})`, "text-muted"];
   } else if (s.models_available > 0) {
     [text, cls] = [`Free tier: ${s.models_available} model${s.models_available === 1 ? "" : "s"} available`, "text-muted"];
   } else {
@@ -891,6 +895,7 @@ async function refreshStatus() {
   }
   pill.textContent = text;
   pill.className = `text-xs ${cls}`;
+  renderBanners();  // the offline-demo banner depends on the status
 }
 
 async function uploadPhoto(file) {

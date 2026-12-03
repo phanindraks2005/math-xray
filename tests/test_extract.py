@@ -23,6 +23,7 @@ GOOD_REPLY = json.dumps({
 def setup(monkeypatch, tmp_path):
     """MOCK off (whatever the local .env says), and a temporary cache folder."""
     monkeypatch.setenv("MOCK", "0")
+    monkeypatch.setenv("LLM_API_KEY", "fake-key-for-tests")  # no key would mean mock mode; ask_llm is faked
     monkeypatch.setattr(ex, "CACHE_DIR", tmp_path / "cache")
 
 

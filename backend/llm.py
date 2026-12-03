@@ -44,9 +44,24 @@ class LLMError(Exception):
     """Any problem talking to the LLM. The message is for the server log, not the student."""
 
 
+def has_key():
+    key = os.getenv("LLM_API_KEY", "").strip()
+    return bool(key) and key != "your-key-here"
+
+
+def mock_reason():
+    """Why the LLM is switched off: "MOCK=1", "no API key" (e.g. a fresh clone with
+    no .env), or None when it is on."""
+    if os.getenv("MOCK", "0").strip() == "1":
+        return "MOCK=1"
+    if not has_key():
+        return "no API key"
+    return None
+
+
 def is_mock():
-    """True when MOCK=1 in .env: skip the LLM entirely (offline demo)."""
-    return os.getenv("MOCK", "0").strip() == "1"
+    """True when the LLM is switched off (offline demo): MOCK=1, or no API key at all."""
+    return mock_reason() is not None
 
 
 def model_list():
@@ -66,11 +81,10 @@ _client = None  # created on first use, then reused
 def _get_client():
     global _client
     if _client is None:
-        key = os.getenv("LLM_API_KEY", "").strip()
-        if not key or key == "your-key-here":
+        if not has_key():
             raise LLMError("No API key: set LLM_API_KEY in the .env file (or set MOCK=1).")
         from google import genai  # imported here so tests/mock mode work without it
-        _client = genai.Client(api_key=key)
+        _client = genai.Client(api_key=os.getenv("LLM_API_KEY").strip())
     return _client
 
 
@@ -121,6 +135,8 @@ def ask_llm(prompt, image_bytes=None, mime_type="image/jpeg", json_output=False,
     for_hint=True: lightest model first, one try per model, 10 s timeout.
     Raises LLMError if no model could answer (the caller then uses a fallback).
     """
+    if mock_reason() == "no API key":
+        raise LLMError("No API key: set LLM_API_KEY in the .env file (or set MOCK=1).")
     if is_mock():
         raise LLMError("MOCK=1 is set, so the LLM is switched off.")
 

@@ -27,6 +27,7 @@ TIMEOUT = TimeoutError("read timed out")
 def setup(monkeypatch):
     """LLM on, three known models, a fresh 'exhausted' set, and no real waiting."""
     monkeypatch.setenv("MOCK", "0")
+    monkeypatch.setenv("LLM_API_KEY", "fake-key-for-tests")  # the client itself is always faked
     monkeypatch.setenv("GEMINI_MODELS", "strong, middle, light")
     monkeypatch.setattr(llm, "exhausted", set())
     monkeypatch.setattr(llm.time, "sleep", lambda seconds: None)
@@ -149,3 +150,17 @@ def test_missing_api_key_gives_clear_error(monkeypatch):
     monkeypatch.setattr(llm, "_client", None)
     with pytest.raises(LLMError, match="LLM_API_KEY"):
         llm.ask_llm("hello")
+
+
+@pytest.mark.parametrize("key, mock, reason", [
+    ("", "0", "no API key"),               # fresh clone: no .env, no key -> mock mode by itself
+    ("your-key-here", "0", "no API key"),  # .env copied from .env.example but not filled in
+    ("", "", "no API key"),                # MOCK not set at all
+    ("real-looking-key", "1", "MOCK=1"),
+    ("real-looking-key", "0", None),       # LLM on
+])
+def test_mock_mode_turns_on_without_a_key(monkeypatch, key, mock, reason):
+    monkeypatch.setenv("LLM_API_KEY", key)
+    monkeypatch.setenv("MOCK", mock)
+    assert llm.mock_reason() == reason
+    assert llm.is_mock() == (reason is not None)
