@@ -89,8 +89,8 @@ def _compare_values(before, wrong, side, labels, var):
                     f"If they were really the same, these numbers would match."
                 ),
                 "rows": [
-                    {"latex": latex(old), "value": str(a)},
-                    {"latex": latex(new), "value": str(b)},
+                    {"text": old_label, "latex": latex(old), "value": str(a)},
+                    {"text": new_label, "latex": latex(new), "value": str(b)},
                 ],
             }
     return None
@@ -113,8 +113,8 @@ def _check_solution(before, wrong, var):
                     f"but {right}. They are not equal, so x = {v} does not really work."
                 ),
                 "rows": [
-                    {"latex": latex(lhs), "value": str(a)},
-                    {"latex": latex(rhs), "value": str(b)},
+                    {"text": show(lhs), "latex": latex(lhs), "value": str(a)},
+                    {"text": show(rhs), "latex": latex(rhs), "value": str(b)},
                 ],
             }
     return None
@@ -126,8 +126,10 @@ def find_counterexample(before_text, wrong_text):
 
     before_text: the step the mistake was compared with (validate's "error_before")
     wrong_text:  the first wrong step
-    Returns a dict {"kind", "x", "message", "rows"} or None if no small whole
-    number exposes the mistake (e.g. the roots are not whole numbers).
+    Returns a dict {"kind", "x", "message", "rows"}. Each row is
+    {"text", "latex", "value"}: an expression (plain and LaTeX) and its value at x.
+    Returns None if no small whole number exposes the mistake (e.g. the roots
+    are not whole numbers).
     Raises ValueError if either step can't be read.
     """
     before, wrong = parse_step(before_text), parse_step(wrong_text)
@@ -136,8 +138,10 @@ def find_counterexample(before_text, wrong_text):
     result = None
     side = _rewritten_side(before, wrong)
     if side is not None:
-        # Quote the student's own writing, e.g. "(x+2)(x-3)", not SymPy's reordering.
-        labels = (before_text.split("=")[side].strip(), wrong_text.split("=")[side].strip())
+        # Quote the student's own writing, e.g. "(x+2)(x-3)", not SymPy's reordering
+        # (tidied: "x**2 - 5*x" is shown as "x^2 - 5x").
+        labels = tuple(t.split("=")[side].strip().replace("**", "^").replace("*", "")
+                       for t in (before_text, wrong_text))
         result = _compare_values(before, wrong, side, labels, var)
     if result is None and before["kind"] == "eq" and wrong["kind"] == "eq" \
             and len(before["parts"]) == 1:
