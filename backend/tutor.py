@@ -27,6 +27,7 @@ from sympy import FiniteSet, Integer, Symbol, expand, simplify, sympify
 
 from backend.counterexample import find_counterexample, show
 from backend.llm import LLMError, ask_llm
+from backend import languages
 from backend.validate import (PARAMETER_LETTERS, UNICODE, answers_complete, check_line, classify_mistake,
                               continue_line, equivalent, is_formula_line, is_side_line, is_solved_form,
                               parameters_of, parse_step, pick_variable, solution_set, tidy)
@@ -35,7 +36,6 @@ log = logging.getLogger("math_xray.tutor")
 
 MAX_LEVEL = 4
 LEVEL_NAMES = ["Nudge", "Concept", "Check with a number", "Worked example", "Guided explanation"]
-LANGUAGES = ("en", "hinglish")
 
 # What the LLM should write at each level.
 LEVEL_TASKS = [
@@ -53,86 +53,20 @@ LEVEL_TASKS = [
     "End by asking the student to write {label} again.",
 ]
 
-# ---------------------------------------------------------------------------
-# Fixed sentences (both languages). Used for praise, checks and safe fallbacks.
-# ---------------------------------------------------------------------------
-
-PHRASES = {
-    "fixed": {"en": "Yes! That's right: it has the same solutions as the line before.",
-              "hinglish": "Haan! Yeh sahi hai: iske solutions pichli line jaise hi hain."},
-    "carry_on": {"en": "Now carry on from here by yourself. What is your next step?",
-                 "hinglish": "Ab yahan se khud aage badho. Tumhara agla step kya hai?"},
-    "good_step": {"en": "Correct. Keep going: what comes next?",
-                  "hinglish": "Sahi hai. Aage badho: ab kya aayega?"},
-    "done": {"en": "Final answer checked: it is correct. Well done, you fixed it yourself!",
-             "hinglish": "Final answer check kar liya: bilkul sahi hai. Shabaash, tumne khud theek kiya!"},
-    "all_correct": {"en": "Every step checks out and the final answer is correct. Well done!",
-                    "hinglish": "Har step sahi hai aur final answer bhi sahi hai. Bahut badhiya!"},
-    "not_finished": {"en": "Everything so far is correct, but you haven't reached 'x = ...' yet. What is your next step?",
-                     "hinglish": "Ab tak sab sahi hai, par abhi 'x = ...' tak nahi pahunche. Agla step kya hoga?"},
-    "fix_grey": {"en": "Some lines could not be read. Please correct the grey lines, or type your next step.",
-                 "hinglish": "Kuch lines padhi nahi ja saki. Grey lines theek karo, ya apna agla step likho."},
-    "same_as_before": {"en": "That is just the line before {label} again. Now write {label} again, changing it correctly.",
-                       "hinglish": "Yeh to {label} se pehle wali line hi hai. Ab {label} dobara likho, sahi badlav ke saath."},
-    "cant_read": {"en": "I couldn't read that ({error}). Could you type it again?",
-                  "hinglish": "Yeh samajh nahi aaya ({error}). Kya tum dobara type kar sakte ho?"},
-    "need_equation": {"en": "Please write a full equation with an '=' sign.",
-                      "hinglish": "Please '=' ke saath poori equation likho."},
-    "diag_right": {"en": "Right, it is {value}. {explain} Now try {label} again.",
-                   "hinglish": "Sahi, yeh {value} hai. {explain} Ab {label} phir se try karo."},
-    "diag_wrong": {"en": "Not quite: at x = {x}, ${text}$ is {value}. {explain}",
-                   "hinglish": "Thoda galat: x = {x} par ${text}$ ka value {value} hai. {explain}"},
-    "diag_wrong_piece": {"en": "Not quite: ${text}$ is {value}. {explain}",
-                         "hinglish": "Thoda galat: ${text}$ ka value {value} hai. {explain}"},
-    "already_done": {"en": "You have already solved it correctly!",
-                     "hinglish": "Tum yeh pehle hi sahi solve kar chuke ho!"},
-    "new_step": {"en": "your new step", "hinglish": "tumhara naya step"},
-    "or": {"en": "or", "hinglish": "ya"},
-}
-
-# Level 1: the one idea behind each kind of mistake.
-CONCEPTS = {
-    "sign_error": {
-        "en": "When you factorise, check it by multiplying the brackets back out. Every term and every sign must come back exactly as in the line before.",
-        "hinglish": "Factorise karne ke baad brackets ko multiply karke check karo. Har term aur har sign pichli line jaisa hi wapas aana chahiye."},
-    "arithmetic_error": {
-        "en": "When a term moves to the other side of '=', its sign flips but its size stays the same. Re-check each number in {label}.",
-        "hinglish": "Jab koi term '=' ke doosri side jaata hai, uska sign badalta hai par value wahi rehti hai. {label} ka har number dobara check karo."},
-    "zero_product_misuse": {
-        "en": "If A × B = 0, then A = 0 or B = 0. This rule only works when the product is 0. If A × B equals any other number, first bring everything to one side so that it equals 0.",
-        "hinglish": "Agar A × B = 0 ho, tab A = 0 ya B = 0. Yeh rule sirf tab chalta hai jab product 0 ho. Agar A × B kisi aur number ke barabar hai, to pehle sab kuch ek side laao taaki woh 0 ke barabar ho."},
-    "unknown": {
-        "en": "Every step must keep exactly the same solutions as the line before it. Compare {label} with the line just above it.",
-        "hinglish": "Har step ke solutions pichli line jaise hi rehne chahiye. {label} ko uske upar wali line se compare karo."},
-    # Quadratic-formula mistakes ("formula_..." is used when the wrong line is formula working)
-    "coefficient_error": {
-        "en": "First write the equation as ax^2 + bx + c = 0. Then a is the number in front of x^2, b is the number in front of x, and c is the number on its own. Each one keeps its sign.",
-        "hinglish": "Pehle equation ko ax^2 + bx + c = 0 ki tarah likho. Phir a, x^2 ke aage wala number hai, b, x ke aage wala number, aur c akela number. Har number apne sign ke saath aata hai."},
-    "formula_sign_error": {
-        "en": "In the formula the top starts with -b, which means the opposite of b. If b is negative, -b is positive.",
-        "hinglish": "Formula mein upar -b aata hai, matlab b ka ulta. Agar b negative hai, to -b positive hoga."},
-    "formula_arithmetic_error": {
-        "en": "Work out each piece on its own: first b^2, then 4ac, then subtract. Watch every sign, and divide by 2a at the end.",
-        "hinglish": "Har hissa alag se nikaalo: pehle b^2, phir 4ac, phir minus karo. Har sign dhyan se dekho, aur aakhir mein 2a se divide karo."},
-    "discriminant_error": {
-        "en": "The part under the square root is b^2 - 4ac. Put in a, b and c with their signs, work out b^2 and 4ac separately, then subtract.",
-        "hinglish": "Square root ke andar b^2 - 4ac aata hai. a, b aur c ko unke sign ke saath rakho, b^2 aur 4ac alag se nikaalo, phir minus karo."},
-    "formula_error": {
-        "en": "The quadratic formula is x = (-b ± sqrt(b^2 - 4ac))/(2a). Compare what you wrote with it, piece by piece.",
-        "hinglish": "Quadratic formula hai x = (-b ± sqrt(b^2 - 4ac))/(2a). Jo tumne likha hai use isse hissa-hissa compare karo."},
-}
-
+# Every fixed sentence (praise, checks, hints, check questions) is in
+# templates/<language>.json, so a new language needs no code changes (see languages.py).
 
 def _concept_key(state):
-    """Which CONCEPTS entry fits this mistake (formula working gets its own wording)."""
+    """Which 'concepts' template fits this mistake (formula working gets its own wording)."""
     kind = state["error_type"]
-    if state.get("formula_mistake") and f"formula_{kind}" in CONCEPTS:
+    concepts = languages.templates("en")["concepts"]
+    if state.get("formula_mistake") and f"formula_{kind}" in concepts:
         return f"formula_{kind}"
-    return kind if kind in CONCEPTS else "unknown"
+    return kind if kind in concepts else "unknown"
 
 
 def _phrase(state, key, **values):
-    return PHRASES[key][state["language"]].format(**values)
+    return languages.text(state["language"], "phrases", key, **values)
 
 
 def _say(state, text, role="tutor", level=None, source="template", model=None):
@@ -205,27 +139,26 @@ def _make_diagnostic(state):
     if not cx:
         return None
     lang = state["language"]
+
+    def in_every_language(key, **values):
+        # the student may switch language before answering, so keep every version
+        return {code: languages.text(code, "diagnostic", key, **values) for code in languages.codes()}
+
     if cx["kind"] == "piece_check":  # formula working: work out the correct piece
-        yours = cx["rows"][0]["value"]
-        explain = {"en": f"So it should be that number, not {yours}.",
-                   "hinglish": f"To yeh wahi number hona chahiye, {yours} nahi."}
-        return {"question": cx["ask"][lang], "expected": cx["expected"], "text": cx["rows"][1]["text"],
+        question = languages.text(lang, "diagnostic", cx["ask"]["key"], **cx["ask"]["values"])
+        explain = in_every_language("piece_explain", yours=cx["rows"][0]["value"])
+        return {"question": question, "expected": cx["expected"], "text": cx["rows"][1]["text"],
                 "x": None, "explain": explain}
     v, (first, second) = cx["x"], cx["rows"]
     if cx["kind"] == "compare_values":  # ask about the student's own (wrong) expression
         asked = second
-        question = {"en": f"Work out ${second['text']}$ when x = {v}. What number do you get?",
-                    "hinglish": f"x = {v} par ${second['text']}$ ka value nikaalo. Kya number aata hai?"}
-        explain = {"en": f"And ${first['text']}$ at x = {v} is {first['value']}. They should be equal, but they are not.",
-                   "hinglish": f"Aur x = {v} par ${first['text']}$ ka value {first['value']} hai. Dono barabar hone chahiye, par nahi hain."}
+        question = languages.text(lang, "diagnostic", "compare_question", text=second["text"], x=v)
+        explain = in_every_language("compare_explain", text=first["text"], x=v, value=first["value"])
     else:  # check_solution: test the value the student's step lets in
         asked = first
-        question = {"en": f"Put x = {v} into ${first['text']}$. What number do you get?",
-                    "hinglish": f"${first['text']}$ mein x = {v} rakho. Kya number aata hai?"}
-        explain = {"en": f"But the right side is {second['value']}, so x = {v} does not really work.",
-                   "hinglish": f"Lekin right side {second['value']} hai, isliye x = {v} sach mein kaam nahi karta."}
-    # explain is kept in both languages: the student may switch language before answering
-    return {"question": question[lang], "expected": asked["value"], "text": asked["text"],
+        question = languages.text(lang, "diagnostic", "solution_question", text=first["text"], x=v)
+        explain = in_every_language("solution_explain", value=second["value"], x=v)
+    return {"question": question, "expected": asked["value"], "text": asked["text"],
             "x": v, "explain": explain}
 
 
@@ -325,40 +258,28 @@ def find_leak(text, state):
 def template_hint(state, level):
     """A fixed hint that never contains the answer (used in mock mode or as a fallback)."""
     lang, label = state["language"], state["wrong_label"]
-    concept = CONCEPTS[_concept_key(state)][lang].format(label=label)
+
+    def hint(key):
+        return languages.text(lang, "hints", key, label=label, concept=concept)
+
+    concept = languages.text(lang, "concepts", _concept_key(state), label=label)
     if level == 4 and state.get("formula_mistake"):  # formula working: redo it piece by piece
-        return {"en": f"Go back to {label} and redo it one piece at a time, slowly. {concept} "
-                      f"Check each piece before moving on. Now write {label} again.",
-                "hinglish": f"{label} par wapas jao aur use ek-ek hissa karke dheere se dobara karo. {concept} "
-                            f"Har hissa check karke hi aage badho. Ab {label} dobara likho."}[lang]
+        return hint("level4_formula")
     if level == 0:
-        return {"en": f"Look again at {label}. Does it really say the same thing as the line before it?",
-                "hinglish": f"{label} ko dhyan se dekho. Kya yeh sach mein pichli line jaisi hi baat kehta hai?"}[lang]
+        return hint("level0")
     if level == 1:
         return concept
     if level == 2:
-        if state["diagnostic"]:
-            return {"en": "Let's test it with a number.", "hinglish": "Chalo ek number se test karte hain."}[lang]
-        return {"en": f"Put any small number for x into both {label} and the line before it. Do they agree?",
-                "hinglish": f"x ki jagah koi chhota number {label} aur usse pehle wali line dono mein rakho. Kya dono match karte hain?"}[lang]
+        return hint("level2_question" if state["diagnostic"] else "level2_try")
     if level == 3:
-        intro = {"en": "Here is a similar problem with different numbers. Each line keeps the same solutions as the line before:",
-                 "hinglish": "Yeh ek milta-julta sawaal hai, alag numbers ke saath. Har line ke solutions pichli line jaise hi hain:"}[lang]
-        outro = {"en": f"Now do the same for {label}.", "hinglish": f"Ab {label} ke liye yahi karo."}[lang]
-        return "\n".join([intro, *worked_example(state), outro])  # one line of maths per line
-    return {"en": f"Go back to the line before {label} and redo just that one change, slowly. {concept} "
-                  f"When you have a new version, test it: put a small number for x into it and into the line before. "
-                  f"If both agree, you have it. Now write {label} again.",
-            "hinglish": f"{label} se pehle wali line par wapas jao aur sirf woh ek badlav dheere se dobara karo. {concept} "
-                        f"Naya version likhne ke baad test karo: x ki jagah ek chhota number dono lines mein rakho. "
-                        f"Agar dono match karein, to sahi hai. Ab {label} dobara likho."}[lang]
+        return "\n".join([hint("level3_intro"), *worked_example(state), hint("level3_outro")])  # one line of maths per line
+    return hint("level4")
 
 
 def _hint_prompt(state, level):
     """Everything the LLM needs to write one hint. The true solutions are NOT included."""
-    language = ("English" if state["language"] == "en" else
-                "Hinglish (Hindi written in Roman script, e.g. 'Dekho, step 2 mein...'). "
-                "Keep all maths in standard notation.")
+    language = (f"{languages.get(state['language'])['prompt']}. Keep ALL maths in standard notation "
+                "(x^2, sqrt, Western digits 0-9), never in words or other digits.")
     working = "\n".join(f"  {i}. {s}" for i, s in enumerate(state["steps"], start=1))
     lines = [
         "You are a kind, patient maths tutor for a Class 10 student in India.",
@@ -418,7 +339,7 @@ def suspect_misconception(state):
         f"to the line\n  {state['wrong']}\nA computer algebra check shows the second line is wrong. "
         "In ONE sentence (at most 25 words), what misconception might have caused this? "
         "It is only a guess. Do not write the corrected line or any solution. No emojis. "
-        f"Language: {'English' if state['language'] == 'en' else 'Hinglish (Hindi in Roman script)'}."
+        f"Language: {languages.get(state['language'])['prompt']}; maths in standard notation (x^2, sqrt, digits 0-9)."
     )
     try:
         text, _model = ask_llm(prompt, for_hint=True)
@@ -478,7 +399,7 @@ def start_tutoring(question, steps, validation, language="en"):
     x = pick_variable(parse_step(question))
     state = {
         "question": question, "steps": list(steps), "var": str(x),
-        "language": language if language in LANGUAGES else "en",
+        "language": language if language in languages.codes() else "en",
         "phase": "fix",          # fix -> continue -> done
         "level": 0, "messages": [],
         "before": None, "wrong": None, "wrong_label": None, "error_type": None,
@@ -625,7 +546,7 @@ def respond(state, text):
 
 
 def set_language(state, language):
-    """Switch between English and Hinglish; the next message uses the new language."""
-    if language in LANGUAGES:
+    """Switch the tutor's language (any code in languages.json); the next message uses it."""
+    if language in languages.codes():
         state["language"] = language
     return state

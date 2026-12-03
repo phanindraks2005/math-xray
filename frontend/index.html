@@ -48,6 +48,8 @@
              text-transform: uppercase; color: #CBD5E1; font-weight: 600; }
     .katex { font-size: 1.05em; }
     .msg { white-space: pre-line; line-height: 1.65; }
+    /* Tutor messages: Latin letters from the UI font, other scripts from the language's Noto font */
+    .msg { font-family: "Open Sans", var(--script-font, "Open Sans"), system-ui, sans-serif; }
     /* Visible keyboard focus on every control (never removed) */
     :focus-visible { outline: 2px solid #3B82F6; outline-offset: 2px; border-radius: 6px; }
     button, select, summary, label[for] { cursor: pointer; touch-action: manipulation; }
@@ -93,10 +95,12 @@
           <svg data-icon="user-plus" class="h-4 w-4"></svg>Add student
         </button>
 
-        <div class="flex h-10 overflow-hidden rounded-lg border border-navy-600 text-sm" role="group" aria-label="Hint language">
-          <button type="button" data-lang="en" class="lang-btn px-3">English</button>
-          <button type="button" data-lang="hinglish" class="lang-btn px-3">Hinglish</button>
-        </div>
+        <!-- Tutor language (from backend/languages.json). UI labels always stay English. -->
+        <label class="sr-only" for="languageSelect">Hint language</label>
+        <select id="languageSelect" class="h-10 rounded-lg border border-navy-600 bg-navy-850 px-3 text-sm text-slate-200 transition-colors hover:border-slate-400">
+          <option value="en">English</option>
+        </select>
+        <span id="languageBeta" class="hidden text-xs text-slate-400" title="Not yet reviewed by a native speaker">beta</span>
       </div>
     </div>
 
@@ -284,6 +288,7 @@
 const app = {
   status: null,         // from /api/status: mock mode, models
   language: "en",
+  languages: [],        // from /api/languages: [{code, name, font, reviewed}]
   question: "",
   steps: [],            // [{text, raw, needsConfirm, confirmed, confidence}]
   source: null,         // "llm", "llm-cached", "sample" or "none" (where the steps came from)
@@ -519,11 +524,36 @@ function renderBanners() {
 }
 
 function renderLanguage() {
-  document.querySelectorAll(".lang-btn").forEach((b) => {
-    const on = b.dataset.lang === app.language;
-    b.setAttribute("aria-pressed", on);
-    b.className = `lang-btn px-3 transition-colors duration-150 ${on ? "bg-primary font-semibold text-white" : "text-slate-300 hover:bg-navy-800"}`;
-  });
+  $("languageSelect").value = app.language;
+  const lang = app.languages.find((l) => l.code === app.language);
+  $("languageBeta").classList.toggle("hidden", !lang || lang.reviewed);  // beta = not yet reviewed
+  if (lang && lang.font) loadFont(lang.font);
+  document.documentElement.style.setProperty("--script-font", lang && lang.font ? `"${lang.font}"` : `"Open Sans"`);
+}
+
+// A script's font (e.g. Noto Sans Tamil) is loaded from Google Fonts only when its language is picked.
+function loadFont(family) {
+  const id = "font-" + family.replace(/\s+/g, "-");
+  if (document.getElementById(id)) return;
+  const link = el("link");
+  link.id = id;
+  link.rel = "stylesheet";
+  link.href = `https://fonts.googleapis.com/css2?family=${family.replace(/ /g, "+")}:wght@400;600&display=swap`;
+  document.head.append(link);
+}
+
+async function loadLanguages() {
+  try {
+    app.languages = await api("/api/languages");
+  } catch {
+    app.languages = [{ code: "en", name: "English", font: null, reviewed: true }];
+  }
+  $("languageSelect").replaceChildren(...app.languages.map((l) => {
+    const option = el("option", "", l.reviewed ? l.name : `${l.name} (beta)`);
+    option.value = l.code;
+    return option;
+  }));
+  renderLanguage();
 }
 
 function renderPhoto() {
@@ -1307,7 +1337,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     renderSteps();
     renderAnalysis();
   });
-  document.querySelectorAll(".lang-btn").forEach((b) => b.addEventListener("click", () => setLanguage(b.dataset.lang)));
+  $("languageSelect").addEventListener("change", (e) => setLanguage(e.target.value));
   document.querySelectorAll(".view-btn").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
 
   // Students: pick one, or add one by name
@@ -1356,6 +1386,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   window.addEventListener("hashchange", () => setView(viewFromLink()));
   const saved = recall("mathxray.student");
   app.studentId = saved ? Number(saved) : null;
+  await loadLanguages();
   await loadStudents();
   if (app.view === "map") renderMap();  // it was first drawn before the saved student was known
   loadRecall();

@@ -139,7 +139,7 @@ def _piece_lab(message, ask, your_label, your_value, check_label, expected, secr
         "message": message,
         "rows": [{"text": your_label, "latex": your_label, "value": str(your_value)},
                  {"text": check_label, "latex": check_label, "value": "?"}],
-        "ask": ask,                                  # level-2 question, both languages
+        "ask": ask,                                  # level-2 question: a template key + values
         "expected": str(expected),                   # server only: checks the student's answer
         "secret": [[k, str(v)] for k, v in secret],  # server only: the leak guard blocks "k = v"
     }
@@ -152,8 +152,7 @@ def _discriminant_lab(yours, coeffs):
     return _piece_lab(
         f"Under the square root you need b^2 - 4ac. You have {yours}. Here b^2 = {_par(b)}^2 = {b2} "
         f"and 4ac = 4 × {_par(a)} × {_par(c)} = {fourac}, so b^2 - 4ac = {work} = ?",
-        {"en": f"Work out ${work}$. What number do you get?",
-         "hinglish": f"${work}$ nikaalo. Kya number aata hai?"},
+        {"key": "work_out", "values": {"expr": work}},
         "your b^2 - 4ac", yours, work, d, [("b^2-4ac", d), ("d", d)])
 
 
@@ -173,8 +172,7 @@ def _formula_lab(before, wrong, var):
                 return _piece_lab(
                     f"Your line says {letter} = {mine}. Written as ax^2 + bx + c = 0, the equation is "
                     f"{equation}, so {letter} is {meaning[letter]}. Which number is that?",
-                    {"en": f"In ${equation}$, what is {letter}?",
-                     "hinglish": f"${equation}$ mein {letter} kya hai?"},
+                    {"key": "which_letter", "values": {"equation": equation, "letter": letter}},
                     f"your {letter}", mine, f"{letter} in {equation}", right, [(letter, right)])
         return None
 
@@ -190,15 +188,13 @@ def _formula_lab(before, wrong, var):
         return _piece_lab(
             f"The top of the formula starts with -b, which means the opposite of b. "
             f"You wrote {formula.value(p)}. Here b = {b}, so -b = -({b}) = ?",
-            {"en": f"Work out $-({b})$. What number do you get?",
-             "hinglish": f"$-({b})$ nikaalo. Kya number aata hai?"},
+            {"key": "work_out", "values": {"expr": f"-({b})"}},
             "your -b", formula.value(p), f"-({b})", -b, [("-b", -b)])
     if found[1] == "b^2-4ac":
         return _discriminant_lab(formula.value(s) ** 2, coeffs)
     return _piece_lab(  # the bottom, 2a
         f"The bottom of the formula is 2a. You divided by {formula.value(r)}. Here a = {a}, so 2a = 2 × {_par(a)} = ?",
-        {"en": f"Work out $2 × {_par(a)}$. What number do you get?",
-         "hinglish": f"$2 × {_par(a)}$ nikaalo. Kya number aata hai?"},
+        {"key": "work_out", "values": {"expr": f"2 × {_par(a)}"}},
         "your 2a", formula.value(r), f"2 × {_par(a)}", 2 * a, [("2a", 2 * a)])
 
 

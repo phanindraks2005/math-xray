@@ -25,7 +25,16 @@ equations (factorising, the quadratic formula, and completing the square with le
 - **Counterexample Lab:** a computed number experiment that shows the mistake.
 - **Adaptive hint ladder (levels 0-4)** driven only by the student's replies, with an
   **answer-leak guard** that checks every hint with SymPy.
-- **English / Hinglish.**
+- **Tutor languages:** English, Hinglish, हिन्दी (Hindi), मराठी (Marathi), বাংলা (Bengali),
+  తెలుగు (Telugu), தமிழ் (Tamil) and ಕನ್ನಡ (Kannada), picked from a menu and switchable
+  mid-session. Only the tutor's messages change language; the page itself stays in English.
+  Maths always stays in standard notation (x^2, sqrt, digits 0-9). Every fixed hint, praise
+  and check question is written out in every language, so all of them work offline, and the
+  answer-leak guard is tested on every template in every language. Languages marked
+  **beta** are not yet reviewed by a native speaker (only English and Hinglish are reviewed
+  so far). Each script's Noto Sans font loads only when that language is picked. To add a
+  language: one entry in [`backend/languages.json`](backend/languages.json) and one
+  `backend/templates/<code>.json` file, no code changes.
 - **Quadratic equations three ways:** factorising, the quadratic formula, and
   completing the square with letters (`ax^2 + bx + c = 0`).
 - **Free-tier friendly:** model rotation, cached readings, offline demo mode.
@@ -194,7 +203,7 @@ sample, type steps by hand, and get the full check and tutor (hints come from te
 .venv\Scripts\python -m pytest
 ```
 
-About 270 tests. They never call Gemini: a fake is used, and `tests/conftest.py`
+About 360 tests. They never call Gemini: a fake is used, and `tests/conftest.py`
 removes the API key for every test as a safety net. The tests include the exact lines
 of real photos that were once mis-marked.
 
@@ -212,12 +221,16 @@ Read one photo from the command line (this **does** call Gemini, unless it is ca
 backend/
   main.py            FastAPI routes: /api/extract, /api/check, /api/reply, /api/language, /api/status,
                      /api/students, /api/students/{id}/history, /api/students/{id}/misconceptions,
-                     /api/concept-map, /api/diagnostic, /api/students/{id}/recall (+ /answer, /skip)
+                     /api/concept-map, /api/diagnostic, /api/students/{id}/recall (+ /answer, /skip),
+                     /api/languages
   db.py              student profiles and history (SQLite, Python's built-in sqlite3)
   misconceptions.py  misconception tracker: status rules, confidence, evidence
   concepts.json      the concept map: concepts, edges, check questions (edit freely)
   predictor.py       concept map colours, predictions, checking check-question answers
   recall.py          Recall Key warm-up: question order, 1/3/7-day gaps, clue -> note -> skip
+  languages.py       loads languages.json and templates/<code>.json (the tutor's fixed sentences)
+  languages.json     the tutor languages: name, font, reviewed (edit freely)
+  templates/         every fixed tutor sentence, one file per language
   recall_questions.json  the warm-up questions, answers, clues and notes (edit freely)
   llm.py             the only file that talks to Gemini (model rotation, retries, timeouts)
   extract.py         photo -> steps (prompt, JSON check, retry, cache, samples)

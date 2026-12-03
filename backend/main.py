@@ -22,7 +22,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from backend import db, misconceptions, predictor, recall
+from backend import db, languages, misconceptions, predictor, recall
 from backend import extract as ex
 from backend.llm import available_models, is_mock, model_list
 from backend.tutor import LEVEL_NAMES, respond, set_language, start_tutoring
@@ -125,6 +125,12 @@ def status():
     """Lets the page show offline mode or how many free-tier models are left, and list the samples."""
     return {"mock": is_mock(), "models_total": len(model_list()),
             "models_available": len(available_models()), "samples": ex.list_samples()}
+
+
+@app.get("/api/languages")
+def tutor_languages():
+    """The tutor's languages for the menu, from languages.json (UI labels always stay English)."""
+    return [{key: lang[key] for key in ("code", "name", "font", "reviewed")} for lang in languages.all_languages()]
 
 
 @app.post("/api/extract")

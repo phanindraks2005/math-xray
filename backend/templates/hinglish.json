@@ -1,0 +1,54 @@
+{
+  "_about": "Hinglish (Hindi in Roman script). Same keys and {placeholders} as en.json.",
+
+  "phrases": {
+    "fixed": "Haan! Yeh sahi hai: iske solutions pichli line jaise hi hain.",
+    "carry_on": "Ab yahan se khud aage badho. Tumhara agla step kya hai?",
+    "good_step": "Sahi hai. Aage badho: ab kya aayega?",
+    "done": "Final answer check kar liya: bilkul sahi hai. Shabaash, tumne khud theek kiya!",
+    "all_correct": "Har step sahi hai aur final answer bhi sahi hai. Bahut badhiya!",
+    "not_finished": "Ab tak sab sahi hai, par abhi 'x = ...' tak nahi pahunche. Agla step kya hoga?",
+    "fix_grey": "Kuch lines padhi nahi ja saki. Grey lines theek karo, ya apna agla step likho.",
+    "same_as_before": "Yeh to {label} se pehle wali line hi hai. Ab {label} dobara likho, sahi badlav ke saath.",
+    "cant_read": "Yeh samajh nahi aaya ({error}). Kya tum dobara type kar sakte ho?",
+    "need_equation": "Please '=' ke saath poori equation likho.",
+    "diag_right": "Sahi, yeh {value} hai. {explain} Ab {label} phir se try karo.",
+    "diag_wrong": "Thoda galat: x = {x} par ${text}$ ka value {value} hai. {explain}",
+    "diag_wrong_piece": "Thoda galat: ${text}$ ka value {value} hai. {explain}",
+    "already_done": "Tum yeh pehle hi sahi solve kar chuke ho!",
+    "new_step": "tumhara naya step",
+    "or": "ya"
+  },
+
+  "concepts": {
+    "sign_error": "Factorise karne ke baad brackets ko multiply karke check karo. Har term aur har sign pichli line jaisa hi wapas aana chahiye.",
+    "arithmetic_error": "Jab koi term '=' ke doosri side jaata hai, uska sign badalta hai par value wahi rehti hai. {label} ka har number dobara check karo.",
+    "zero_product_misuse": "Agar A × B = 0 ho, tab A = 0 ya B = 0. Yeh rule sirf tab chalta hai jab product 0 ho. Agar A × B kisi aur number ke barabar hai, to pehle sab kuch ek side laao taaki woh 0 ke barabar ho.",
+    "unknown": "Har step ke solutions pichli line jaise hi rehne chahiye. {label} ko uske upar wali line se compare karo.",
+    "coefficient_error": "Pehle equation ko ax^2 + bx + c = 0 ki tarah likho. Phir a, x^2 ke aage wala number hai, b, x ke aage wala number, aur c akela number. Har number apne sign ke saath aata hai.",
+    "formula_sign_error": "Formula mein upar -b aata hai, matlab b ka ulta. Agar b negative hai, to -b positive hoga.",
+    "formula_arithmetic_error": "Har hissa alag se nikaalo: pehle b^2, phir 4ac, phir minus karo. Har sign dhyan se dekho, aur aakhir mein 2a se divide karo.",
+    "discriminant_error": "Square root ke andar b^2 - 4ac aata hai. a, b aur c ko unke sign ke saath rakho, b^2 aur 4ac alag se nikaalo, phir minus karo.",
+    "formula_error": "Quadratic formula hai x = (-b ± sqrt(b^2 - 4ac))/(2a). Jo tumne likha hai use isse hissa-hissa compare karo."
+  },
+
+  "hints": {
+    "level0": "{label} ko dhyan se dekho. Kya yeh sach mein pichli line jaisi hi baat kehta hai?",
+    "level2_question": "Chalo ek number se test karte hain.",
+    "level2_try": "x ki jagah koi chhota number {label} aur usse pehle wali line dono mein rakho. Kya dono match karte hain?",
+    "level3_intro": "Yeh ek milta-julta sawaal hai, alag numbers ke saath. Har line ke solutions pichli line jaise hi hain:",
+    "level3_outro": "Ab {label} ke liye yahi karo.",
+    "level4": "{label} se pehle wali line par wapas jao aur sirf woh ek badlav dheere se dobara karo. {concept} Naya version likhne ke baad test karo: x ki jagah ek chhota number dono lines mein rakho. Agar dono match karein, to sahi hai. Ab {label} dobara likho.",
+    "level4_formula": "{label} par wapas jao aur use ek-ek hissa karke dheere se dobara karo. {concept} Har hissa check karke hi aage badho. Ab {label} dobara likho."
+  },
+
+  "diagnostic": {
+    "piece_explain": "To yeh wahi number hona chahiye, {yours} nahi.",
+    "compare_question": "x = {x} par ${text}$ ka value nikaalo. Kya number aata hai?",
+    "compare_explain": "Aur x = {x} par ${text}$ ka value {value} hai. Dono barabar hone chahiye, par nahi hain.",
+    "solution_question": "${text}$ mein x = {x} rakho. Kya number aata hai?",
+    "solution_explain": "Lekin right side {value} hai, isliye x = {x} sach mein kaam nahi karta.",
+    "work_out": "${expr}$ nikaalo. Kya number aata hai?",
+    "which_letter": "${equation}$ mein {letter} kya hai?"
+  }
+}

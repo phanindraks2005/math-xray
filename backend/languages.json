@@ -1,0 +1,22 @@
+{
+  "_about": "Tutor languages. To add one: add an entry here and a templates/<code>.json file with the same keys as templates/en.json. 'name' is shown in the language menu in its own script. 'font' is the Google Font loaded only when the language is picked (null = the normal UI font). 'reviewed': false shows a 'beta' tag (not yet reviewed by a native speaker). 'prompt' is how Gemini is told which language to write in.",
+
+  "languages": [
+    {"code": "en",       "name": "English",  "font": null, "reviewed": true,
+     "prompt": "English"},
+    {"code": "hinglish", "name": "Hinglish", "font": null, "reviewed": true,
+     "prompt": "Hinglish (Hindi written in Roman script, e.g. 'Dekho, step 2 mein...')"},
+    {"code": "hi",       "name": "हिन्दी",     "font": "Noto Sans Devanagari", "reviewed": false,
+     "prompt": "Hindi, written in Devanagari script"},
+    {"code": "mr",       "name": "मराठी",     "font": "Noto Sans Devanagari", "reviewed": false,
+     "prompt": "Marathi, written in Devanagari script"},
+    {"code": "bn",       "name": "বাংলা",     "font": "Noto Sans Bengali",    "reviewed": false,
+     "prompt": "Bengali, written in Bengali script"},
+    {"code": "te",       "name": "తెలుగు",    "font": "Noto Sans Telugu",     "reviewed": false,
+     "prompt": "Telugu, written in Telugu script"},
+    {"code": "ta",       "name": "தமிழ்",     "font": "Noto Sans Tamil",      "reviewed": false,
+     "prompt": "Tamil, written in Tamil script"},
+    {"code": "kn",       "name": "ಕನ್ನಡ",     "font": "Noto Sans Kannada",    "reviewed": false,
+     "prompt": "Kannada, written in Kannada script"}
+  ]
+}

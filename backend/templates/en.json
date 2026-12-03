@@ -1,0 +1,54 @@
+{
+  "_about": "Every fixed sentence the tutor says. {label}, {value} etc. are filled in by the code. Maths stays in standard notation with Western digits, between $ signs.",
+
+  "phrases": {
+    "fixed": "Yes! That's right: it has the same solutions as the line before.",
+    "carry_on": "Now carry on from here by yourself. What is your next step?",
+    "good_step": "Correct. Keep going: what comes next?",
+    "done": "Final answer checked: it is correct. Well done, you fixed it yourself!",
+    "all_correct": "Every step checks out and the final answer is correct. Well done!",
+    "not_finished": "Everything so far is correct, but you haven't reached 'x = ...' yet. What is your next step?",
+    "fix_grey": "Some lines could not be read. Please correct the grey lines, or type your next step.",
+    "same_as_before": "That is just the line before {label} again. Now write {label} again, changing it correctly.",
+    "cant_read": "I couldn't read that ({error}). Could you type it again?",
+    "need_equation": "Please write a full equation with an '=' sign.",
+    "diag_right": "Right, it is {value}. {explain} Now try {label} again.",
+    "diag_wrong": "Not quite: at x = {x}, ${text}$ is {value}. {explain}",
+    "diag_wrong_piece": "Not quite: ${text}$ is {value}. {explain}",
+    "already_done": "You have already solved it correctly!",
+    "new_step": "your new step",
+    "or": "or"
+  },
+
+  "concepts": {
+    "sign_error": "When you factorise, check it by multiplying the brackets back out. Every term and every sign must come back exactly as in the line before.",
+    "arithmetic_error": "When a term moves to the other side of '=', its sign flips but its size stays the same. Re-check each number in {label}.",
+    "zero_product_misuse": "If A × B = 0, then A = 0 or B = 0. This rule only works when the product is 0. If A × B equals any other number, first bring everything to one side so that it equals 0.",
+    "unknown": "Every step must keep exactly the same solutions as the line before it. Compare {label} with the line just above it.",
+    "coefficient_error": "First write the equation as ax^2 + bx + c = 0. Then a is the number in front of x^2, b is the number in front of x, and c is the number on its own. Each one keeps its sign.",
+    "formula_sign_error": "In the formula the top starts with -b, which means the opposite of b. If b is negative, -b is positive.",
+    "formula_arithmetic_error": "Work out each piece on its own: first b^2, then 4ac, then subtract. Watch every sign, and divide by 2a at the end.",
+    "discriminant_error": "The part under the square root is b^2 - 4ac. Put in a, b and c with their signs, work out b^2 and 4ac separately, then subtract.",
+    "formula_error": "The quadratic formula is x = (-b ± sqrt(b^2 - 4ac))/(2a). Compare what you wrote with it, piece by piece."
+  },
+
+  "hints": {
+    "level0": "Look again at {label}. Does it really say the same thing as the line before it?",
+    "level2_question": "Let's test it with a number.",
+    "level2_try": "Put any small number for x into both {label} and the line before it. Do they agree?",
+    "level3_intro": "Here is a similar problem with different numbers. Each line keeps the same solutions as the line before:",
+    "level3_outro": "Now do the same for {label}.",
+    "level4": "Go back to the line before {label} and redo just that one change, slowly. {concept} When you have a new version, test it: put a small number for x into it and into the line before. If both agree, you have it. Now write {label} again.",
+    "level4_formula": "Go back to {label} and redo it one piece at a time, slowly. {concept} Check each piece before moving on. Now write {label} again."
+  },
+
+  "diagnostic": {
+    "piece_explain": "So it should be that number, not {yours}.",
+    "compare_question": "Work out ${text}$ when x = {x}. What number do you get?",
+    "compare_explain": "And ${text}$ at x = {x} is {value}. They should be equal, but they are not.",
+    "solution_question": "Put x = {x} into ${text}$. What number do you get?",
+    "solution_explain": "But the right side is {value}, so x = {x} does not really work.",
+    "work_out": "Work out ${expr}$. What number do you get?",
+    "which_letter": "In ${equation}$, what is {letter}?"
+  }
+}
