@@ -35,15 +35,17 @@ reply ──> /api/reply ──> tutor.py checks the reply with SymPy ──> ne
 ### `main.py`: the web server (FastAPI)
 
 **What it does.** Defines every URL the browser calls (`/api/extract`, `/api/check`,
-`/api/reply`, students, history, misconceptions, concept map, warm-up). It checks the
-input, calls the right module, and returns JSON. It also serves `frontend/index.html`.
+`/api/reply`, `/api/language`, `/api/languages`, `/api/status`, students, history,
+misconceptions, concept map, warm-up). It checks the input, calls the right module, and
+returns JSON. It also serves `frontend/index.html`.
 
 **Why it exists.** One place for "web stuff", so the maths files never know about HTTP.
 Every other file can be tested without a server.
 
 **3 most important functions**
 - `check()`: takes the student's lines, runs `validate_steps()`, starts the tutor, saves
-  the attempt if a student is picked, and returns a session id.
+  the attempt if a student is picked, and returns a session id. A question type the
+  checker does not support (trig, AP, ...) gets a "coming soon" message: no tutor, nothing saved.
 - `reply()`: loads the live tutor session by id, passes the student's reply to
   `tutor.respond()`, and saves the progress in the history.
 - `tutor_view()`: picks only the fields the browser is allowed to see. The expected
@@ -71,7 +73,9 @@ function**, `ask_llm()`. Nothing else changes.
 - `_try_model()`: asks one model and decides what an error means: 429 (quota used up)
   marks the model as used up and moves on; 503 (busy) retries once for photos; a bad key
   stops at once because another model won't fix it.
-- `is_mock()`: `MOCK=1` switches Gemini off completely (offline demo, tests).
+- `is_mock()`: `MOCK=1` **or no API key at all** switches Gemini off completely (offline
+  demo, tests). So a fresh clone with no `.env` starts by itself in offline mode, and
+  `mock_reason()` tells the page why, for its banner.
 
 **Design decisions**
 - Built for the **free tier**: each model only allows a few requests a day, so the app
@@ -102,6 +106,9 @@ keeps that job small and separate from judging the maths.
   lines to type into. Showing someone else's working would be dishonest.
 - The student can always edit every line before checking, so a reading mistake never
   becomes a wrong "you made an error" message.
+- Before uploading, the browser (`shrinkPhoto()` in `index.html`) shrinks a phone photo to
+  at most 2000 px on its longest side and turns it upright using its EXIF rotation.
+  Reason: phone photos can be 15-20 MB, and the server limit is 10 MB.
 
 ### `validate.py`: the core
 
@@ -136,6 +143,12 @@ We never need to know "the right method"; any correct route passes.
 - "Carried forward" (amber): a later line that follows correctly from a wrong line is
   **not** marked wrong again. The student made one mistake, not five.
 - A dot between numbers could be a decimal point or a times sign: both readings are tried.
+- Leading words carry no maths and are dropped first: `∴`, `=>`, `Ans:`, `so`.
+- "No real roots" is understood as an answer (when the discriminant is negative), and a
+  rounded answer like `x = 1.41` for `sqrt(2)` counts as right (`rounded_match()`).
+- Anything that is not a quadratic or linear equation in one unknown (trig, AP, higher
+  degrees, ...) is not guessed at: the result says "coming soon" (`unsupported_result()`).
+  Reason: a wrong verdict is worse than no verdict.
 
 ### `formula.py`: quadratic-formula checks
 
@@ -200,14 +213,39 @@ student's replies in this session**.
   solutions, so it can't leak what it doesn't know. The guard is a second safety net.
 - Fixed templates exist for every level, so the tutor works fully offline (`MOCK=1`) and
   when Gemini's quota is gone.
-- English and Hinglish, switchable mid-session.
+- Eight tutor languages (English, Hinglish, Hindi, Marathi, Bengali, Telugu, Tamil,
+  Kannada), switchable mid-session. The fixed sentences come from `templates/<code>.json`
+  (see `languages.py`); maths always stays in standard notation.
+- **Never a dead end.** Still wrong after level 4: the student gets a fully worked
+  *similar* example (different numbers), an invitation to try once more or ask their
+  teacher, and the attempt is marked "needs review" in the history. The level stays at 4.
+- **Asking for help is not a wrong answer.** "I don't know", "idk", "?", "help",
+  "pata nahi", or a reply with no maths in it, just gets the next hint (`asks_for_help()`).
 - The tutor never reads the student's history. Reason: fairness and simplicity. Two
   students who reply the same way get the same help.
+
+### `languages.py` + `languages.json` + `templates/`: the tutor's languages
+
+**What it does.** `languages.json` lists each language (code, name in its own script, the
+Noto Sans font to load, whether a native speaker has reviewed it, and how to name it to
+Gemini). `templates/<code>.json` holds every fixed sentence the tutor says (praise, hints,
+check questions) in that language. `languages.py` loads them: `codes()`, `get()`, `text()`.
+
+**Why it exists.** Adding a language should be data, not code: one entry in
+`languages.json` plus one templates file. Only the tutor's messages change language; the
+page stays in English.
+
+**Design decisions**
+- Every template in every language is run through the leak guard in the tests.
+- Languages other than English and Hinglish are marked **beta** (not yet reviewed by a
+  native speaker), and the page shows that.
+- A script's font is loaded only when that language is picked, so the page stays light.
 
 ### `db.py`: students and history (SQLite)
 
 **What it does.** Stores students (name only, no login), each checked attempt, the tutor
-session stats (highest level reached, solved or not), saved misconceptions, and warm-up results.
+session stats (highest level reached, solved or not, needs review), saved misconceptions,
+and warm-up results.
 
 **Why it exists.** Everything after Phase 7 (history, misconceptions, predictions,
 warm-ups) needs memory across sessions.
@@ -356,8 +394,10 @@ hint with SymPy before it is shown (one retry, then a fixed template); and the A
 sends hidden fields like the expected answer to the browser.
 
 **6. How does the hint ladder decide the level?**
-Only from the student's replies in this session. Start at a nudge; each wrong reply moves
-one level up, up to 4. A right reply means praise and "carry on alone".
+Only from the student's replies in this session. Start at a nudge; each wrong reply (or a
+request for help) moves one level up, up to 4. A right reply means praise and "carry on
+alone". Still stuck after level 4: a worked similar example, "try once more or ask your
+teacher", and the attempt is marked "needs review". Never a dead end.
 
 **7. How do you name the type of mistake?**
 Mostly by trying one small change to the wrong line: flip one sign, or nudge one number.
@@ -393,7 +433,7 @@ One file, built into Python, nothing to install or host. Plain SQL is easy to re
 explain. For a single-classroom app it is more than fast enough.
 
 **14. How did you test it without spending API quota?**
-About 270 pytest tests. A test setting removes the API key for every test, so a test can't
+About 430 pytest tests. A test setting removes the API key for every test, so a test can't
 call Gemini even by accident; fakes are used instead. Each test gets its own temporary
 database. The tests include exact lines from real photos that were once marked wrongly.
 

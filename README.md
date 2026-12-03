@@ -261,7 +261,7 @@ backend/
   validate.py        THE CORE: parse each line and check it with SymPy
   formula.py         quadratic-formula checks: -b, b^2 - 4ac, 2a
   counterexample.py  the Counterexample Lab (number experiments)
-  tutor.py           hint ladder, answer-leak guard, English / Hinglish
+  tutor.py           hint ladder and answer-leak guard (messages in any language from languages.json)
 frontend/index.html  the whole UI (Tailwind + KaTeX + plain JavaScript)
 samples/             saved examples: correct, sign_error, zero_product
 tests/               pytest tests for every module
@@ -327,6 +327,8 @@ Open-source libraries used (thank you to their authors):
 | [HTTPX](https://www.python-httpx.org) | API tests (FastAPI TestClient) | BSD-3-Clause |
 | [Tailwind CSS](https://tailwindcss.com) | page styling | MIT |
 | [KaTeX](https://katex.org) | rendering maths | MIT |
-| [Inter](https://rsms.me/inter/), [JetBrains Mono](https://www.jetbrains.com/lp/mono/) | fonts | SIL OFL 1.1 |
+| [Pydantic](https://docs.pydantic.dev) | checking request bodies (comes with FastAPI) | MIT |
+| [IBM Plex Sans, IBM Plex Mono](https://github.com/IBM/plex) | page fonts (Google Fonts) | SIL OFL 1.1 |
+| [Noto Sans](https://notofonts.github.io) Devanagari, Bengali, Telugu, Tamil, Kannada | tutor messages in those scripts (Google Fonts) | SIL OFL 1.1 |
 
 Handwriting reading and hint wording: Google Gemini.
