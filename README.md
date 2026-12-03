@@ -223,7 +223,7 @@ come from templates).
 .venv/bin/python -m pytest         # macOS / Linux
 ```
 
-About 360 tests. They never call Gemini: a fake is used, and `tests/conftest.py`
+About 430 tests. They never call Gemini: a fake is used, and `tests/conftest.py`
 removes the API key for every test as a safety net. The tests include the exact lines
 of real photos that were once mis-marked.
 
@@ -270,9 +270,17 @@ tests/               pytest tests for every module
 Student profiles and history are kept in SQLite (`data/mathxray.db`, created on first
 use, not committed). Live tutoring sessions are kept in memory.
 
-## Known limits
+## Known limits & privacy
 
-- Quadratic equations only, one unknown.
+### What it can't do yet
+
+- **Quadratic (and linear) equations only**, in one unknown. Other question types (trig,
+  AP, geometry, word problems, higher degrees) get a clear "coming soon" message, never a
+  wrong verdict.
+- **One photo only.** The question and the working must be on the same photo; there is
+  no separate upload for a printed question.
+- **Handwriting may be misread.** Every line the app read is shown and can be edited
+  before checking, and unsure lines are greyed out until the student confirms them.
 - The formula-piece checks expect the usual shape `(-b ± sqrt(b^2 - 4ac))/(2a)`; other
   shapes are still checked for correctness, just not named as precisely.
 - Letter questions are checked with 5 sets of numbers, not a symbolic proof. With a
@@ -280,7 +288,20 @@ use, not committed). Live tutoring sessions are kept in memory.
 - The leak guard compares parsed maths, so a split middle term written as one line
   (`x^2 - 2x - 3x + 6 = 0`) looks like a harmless restatement of the question.
 - A live tutoring session is lost when the server restarts (the saved history is kept).
-- No login: anyone using the page can pick any student name.
+- Tutor languages other than English and Hinglish are **beta**: not yet reviewed by a
+  native speaker.
+
+### Privacy
+
+- **No login.** This is a prototype: anyone using the page can pick any student name,
+  and the history is stored in a local SQLite file (`data/mathxray.db`) on the server.
+- **Photos are sent to Google Gemini** to read the handwriting (only when a key is set;
+  the offline demo sends nothing). Readings are cached locally by a hash of the photo.
+- **A real product for students (minors) would need more:** verifiable parental consent
+  under India's Digital Personal Data Protection Act, 2023 (DPDP Act), a way for parents
+  and students to see and **delete** their data (photos, cached readings, history),
+  limits on how long data is kept, and a clear privacy notice. None of this is in the
+  prototype.
 
 ## Roadmap
 
