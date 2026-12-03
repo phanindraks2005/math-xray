@@ -1357,6 +1357,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   const saved = recall("mathxray.student");
   app.studentId = saved ? Number(saved) : null;
   await loadStudents();
+  if (app.view === "map") renderMap();  // it was first drawn before the saved student was known
   loadRecall();
   await refreshStatus();
   if (!app.status) {
