@@ -76,8 +76,8 @@ def test_repeating_the_line_before_does_not_climb():
 
 def test_unreadable_reply_does_not_climb():
     s = session(SIGN)
-    respond(s, "hello")
-    assert s["level"] == 0 and "couldn't read" in last(s)
+    respond(s, "(x+2)(x-")             # maths that can't be read (a reply with no maths at all gets
+    assert s["level"] == 0 and "couldn't read" in last(s)  # the next hint: see test_student_help.py)
 
 
 def test_new_mistake_while_carrying_on_restarts_the_ladder():

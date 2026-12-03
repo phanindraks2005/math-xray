@@ -17,7 +17,8 @@
     "diag_wrong_piece": "Thoda galat: ${text}$ ka value {value} hai. {explain}",
     "already_done": "Tum yeh pehle hi sahi solve kar chuke ho!",
     "new_step": "tumhara naya step",
-    "or": "ya"
+    "or": "ya",
+    "ask_teacher": "Ek baar aur try karo, ya is step ke baare mein apne teacher se poochho."
   },
 
   "concepts": {

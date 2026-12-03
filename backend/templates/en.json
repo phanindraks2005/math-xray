@@ -17,7 +17,8 @@
     "diag_wrong_piece": "Not quite: ${text}$ is {value}. {explain}",
     "already_done": "You have already solved it correctly!",
     "new_step": "your new step",
-    "or": "or"
+    "or": "or",
+    "ask_teacher": "Try once more, or ask your teacher about this step."
   },
 
   "concepts": {

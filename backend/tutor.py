@@ -30,7 +30,8 @@ from backend.llm import LLMError, ask_llm
 from backend import languages
 from backend.validate import (PARAMETER_LETTERS, UNICODE, answers_complete, check_line, classify_mistake,
                               continue_line, equivalent, is_formula_line, is_side_line, is_solved_form,
-                              parameters_of, parse_step, pick_variable, rounded_match, solution_set, tidy)
+                              NO_REAL_ROOTS, parameters_of, parse_step, pick_variable, rounded_match, solution_set,
+                              tidy)
 
 log = logging.getLogger("math_xray.tutor")
 
@@ -460,9 +461,34 @@ def _finish_if_solved(state, step):
 
 
 def _climb(state):
-    """Wrong again: one level up (max 4) and a new, different hint."""
-    state["level"] = min(state["level"] + 1, MAX_LEVEL)
-    _give_hint(state)
+    """Wrong again: one level up (max 4) and a new, different hint.
+    Still stuck after level 4: never a dead end. Show a fully worked SIMILAR example
+    (different numbers, same method), invite one more try or a question to the teacher,
+    and mark the attempt "needs review" in the history."""
+    if state["level"] < MAX_LEVEL:
+        state["level"] += 1
+        _give_hint(state)
+        return
+    state["needs_review"] = True
+    lang, label = state["language"], state["wrong_label"]
+    example = [languages.text(lang, "hints", "level3_intro", label=label), *worked_example(state),
+               _phrase(state, "ask_teacher")]
+    _say(state, "\n".join(example), level=MAX_LEVEL)
+
+
+# Replies that ask for help instead of trying: they get the next hint, and are not
+# counted as a wrong maths answer. Also any reply with no maths in it at all.
+HELP = re.compile(r"^\s*(?:i\s*(?:do\s*n[o']?t|dont)\s*know|idk|dunno|no\s*idea|help(?:\s*me)?|hint|"
+                  r"pata\s*nahi|nahi\s*pata|samajh\s*nahi\s*(?:aaya|aya)?|\?+)\s*[.!?]*\s*$", re.IGNORECASE)
+MATHS = re.compile(r"[0-9=^+*/()±√]|(?<![a-z])x(?![a-z])", re.IGNORECASE)
+
+
+def asks_for_help(text):
+    """'I don't know', 'idk', '?', 'help', 'pata nahi'... or text with no maths at all.
+    "No real roots" has no digits or x, but it IS an answer, so it is not a request for help."""
+    if NO_REAL_ROOTS.search(text.lower()):
+        return False
+    return bool(HELP.match(text)) or not MATHS.search(text)
 
 
 def _check_diagnostic(state, number):
@@ -524,6 +550,13 @@ def respond(state, text):
     _say(state, text, role="student")
     if state["phase"] == "done":
         _say(state, _phrase(state, "already_done"))
+        return state
+    if asks_for_help(text):  # not a wrong answer: just give the next hint
+        if state["phase"] == "fix":
+            state["diagnostic"] = None
+            _climb(state)
+        else:
+            _say(state, _phrase(state, "carry_on"))
         return state
     if state["phase"] == "fix" and state["diagnostic"]:
         number = _as_number(text)

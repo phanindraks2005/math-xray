@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS tutor_sessions (
     replies     INTEGER NOT NULL,      -- how many times the student answered the tutor
     solved      INTEGER NOT NULL,      -- 1 once the final answer was verified
     diagnostic_failed INTEGER NOT NULL DEFAULT 0,  -- 1 if a level-2 check question was answered wrongly
+    needs_review INTEGER NOT NULL DEFAULT 0,       -- 1 if still stuck after the last hint (ask a teacher)
     updated_at  TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS misconceptions (   -- filled in by the misconception tracker
@@ -71,10 +72,11 @@ def _now():
 
 
 def _add_new_columns(con):
-    """A database made before Phase 8 has no diagnostic_failed column yet: add it."""
+    """An older database may miss newer columns (diagnostic_failed, needs_review): add them."""
     columns = [row["name"] for row in con.execute("PRAGMA table_info(tutor_sessions)")]
-    if "diagnostic_failed" not in columns:
-        con.execute("ALTER TABLE tutor_sessions ADD COLUMN diagnostic_failed INTEGER NOT NULL DEFAULT 0")
+    for name in ("diagnostic_failed", "needs_review"):
+        if name not in columns:
+            con.execute(f"ALTER TABLE tutor_sessions ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
 
 
 @contextmanager
@@ -146,7 +148,8 @@ def session_stats(state):
     levels = [m["level"] for m in state["messages"] if m["role"] == "tutor" and m["level"] is not None]
     replies = sum(1 for m in state["messages"] if m["role"] == "student")
     return {"max_level": max(levels, default=-1), "replies": replies, "solved": state["phase"] == "done",
-            "diagnostic_failed": state.get("diagnostic_failed", False)}
+            "diagnostic_failed": state.get("diagnostic_failed", False),
+            "needs_review": state.get("needs_review", False)}
 
 
 def save_tutor_session(attempt_id, state):
@@ -154,13 +157,14 @@ def save_tutor_session(attempt_id, state):
     stats = session_stats(state)
     with connect() as con:
         con.execute(
-            "INSERT INTO tutor_sessions (attempt_id, max_level, replies, solved, diagnostic_failed, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?)"
+            "INSERT INTO tutor_sessions (attempt_id, max_level, replies, solved, diagnostic_failed,"
+            " needs_review, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (attempt_id) DO UPDATE SET max_level = excluded.max_level,"
             " replies = excluded.replies, solved = excluded.solved,"
-            " diagnostic_failed = excluded.diagnostic_failed, updated_at = excluded.updated_at",
+            " diagnostic_failed = excluded.diagnostic_failed, needs_review = excluded.needs_review,"
+            " updated_at = excluded.updated_at",
             (attempt_id, stats["max_level"], stats["replies"], int(stats["solved"]),
-             int(stats["diagnostic_failed"]), _now()),
+             int(stats["diagnostic_failed"]), int(stats["needs_review"]), _now()),
         )
 
 
@@ -223,7 +227,7 @@ def history(student_id):
     with connect() as con:
         rows = con.execute(
             "SELECT a.id, a.created_at, a.question, a.first_error_step, a.error_type, a.final_status,"
-            "       t.max_level, t.replies, t.solved"
+            "       t.max_level, t.replies, t.solved, t.needs_review"
             " FROM attempts a LEFT JOIN tutor_sessions t ON t.attempt_id = a.id"
             " WHERE a.student_id = ? ORDER BY a.id DESC",
             (student_id,),
@@ -232,5 +236,6 @@ def history(student_id):
     for r in rows:
         item = dict(r)
         item["solved"] = bool(item["solved"]) or item["final_status"] == "correct"
+        item["needs_review"] = bool(item["needs_review"]) and not item["solved"]
         result.append(item)
     return result

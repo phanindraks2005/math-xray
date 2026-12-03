@@ -588,8 +588,11 @@ function renderPhoto() {
     box.append(note);
   } else if (app.photoUrl) {
     const img = el("img", "w-full rounded-md border border-line");
-    img.src = app.photoUrl;
     img.alt = "Your uploaded working";
+    img.onerror = () => img.replaceWith(el("p", "text-sm text-muted", app.photoIsHeic
+      ? "Preview not available for HEIC. The photo was still uploaded."
+      : "Preview not available. The photo was still uploaded."));
+    img.src = app.photoUrl;
     box.append(img);
   }
   const read = $("readBy");
@@ -716,15 +719,15 @@ function renderAnalysis() {
   $("analysisEmpty").classList.toggle("hidden", show);
   box.classList.toggle("hidden", !show);
   if (!show) return;
-
-  const v = app.validation, t = app.tutor;
-
   if (unsupported) {  // trig, AP, word problems...: no red steps, no tutor, just say so
     const c = card("Not checked yet");
     c.append(el("p", "text-sm text-fg", app.validation.message));
     box.append(c);
     return;
   }
+
+  const v = app.validation, t = app.tutor;
+
   // --- Diagnosis ---
   const diag = card("Diagnosis", "Checked by SymPy");
   if (v.first_error_step) {
@@ -907,8 +910,32 @@ async function refreshStatus() {
   renderBanners();  // the offline-demo banner depends on the status
 }
 
-async function uploadPhoto(file) {
-  if (!file) return;
+// Phone photos can be 15-20 MB: shrink them in the browser before uploading (longest
+// side 2000 px, JPEG quality 0.85). Drawing the photo also applies its EXIF rotation,
+// so a photo taken sideways arrives upright.
+const MAX_SIDE = 2000;
+
+async function shrinkPhoto(file) {
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    return file;  // the browser can't open it (e.g. HEIC in Chrome): send it as it is
+  }
+  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  if (scale === 1 && file.type !== "image/jpeg" && file.size < 2 * 1024 * 1024) return file;  // small PNG: keep
+  const canvas = el("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  return blob ? new File([blob], "photo.jpg", { type: "image/jpeg" }) : file;
+}
+
+async function uploadPhoto(original) {
+  if (!original) return;
+  const file = await shrinkPhoto(original);
+  app.photoIsHeic = /hei[cf]/i.test(original.type) || /\.hei[cf]$/i.test(original.name || "");
   if (app.photoUrl) URL.revokeObjectURL(app.photoUrl);
   app.photoUrl = URL.createObjectURL(file);
   app.sampleName = null;
@@ -1337,7 +1364,9 @@ async function renderHistory() {
     const level = r.max_level === null || r.max_level < 0 ? "No hints needed" : `${r.max_level}: ${LEVEL_NAMES[r.max_level]}`;
     tr.append(el("td", "py-2 pr-4 text-fg", level));
     const solved = el("td", "py-2");
-    solved.append(r.solved ? tag("Yes", "bg-ok/15 text-ok") : tag("Not yet", "bg-carry/15 text-carry"));
+    solved.append(r.solved ? tag("Yes", "bg-ok/15 text-ok")
+      : r.needs_review ? tag("Needs review", "bg-bad/15 text-bad")  // still stuck after the last hint
+      : tag("Not yet", "bg-carry/15 text-carry"));
     tr.append(solved);
     table.append(tr);
   });
