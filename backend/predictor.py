@@ -81,17 +81,21 @@ def concept_statuses(graph, misconceptions, predictions, has_attempts):
     return statuses
 
 
+def same_answer(given_text, expected_text, must_be=None):
+    """Is the student's answer the same as the expected one (any equivalent form)? SymPy decides."""
+    try:
+        given = parse_step(given_text)
+    except ValueError:
+        return False  # unreadable counts as not right
+    right = bool(equivalent(parse_step(expected_text), given, LETTERS["x"]))
+    if right and must_be == "product":  # "factorise": x^2 - 7x + 12 itself is not enough
+        right = given["kind"] == "expr" and given["expr"].is_Mul
+    return right
+
+
 def check_answer(graph, concept_id, answer):
-    """Is the answer to a concept's check question right? SymPy decides."""
+    """Is the answer to a concept's check question right?"""
     concept = find_concept(graph, concept_id)
     if concept is None or concept["diagnostic"] is None:
         raise ValueError("There is no check question for that concept yet.")
-    expected = concept["diagnostic"]
-    try:
-        given = parse_step(answer)
-    except ValueError:
-        return False
-    right = bool(equivalent(parse_step(expected["answer"]), given, LETTERS["x"]))
-    if right and expected.get("must_be") == "product":  # "factorise": x^2 - 7x + 12 itself is not enough
-        right = given["kind"] == "expr" and given["expr"].is_Mul
-    return right
+    return same_answer(answer, concept["diagnostic"]["answer"], concept["diagnostic"].get("must_be"))

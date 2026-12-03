@@ -178,6 +178,23 @@
   <!-- ===================== Workspace: photo | your working | analysis ===================== -->
   <main id="workView" class="mx-auto grid max-w-[1400px] grid-cols-1 gap-4 px-4 py-4 lg:grid-cols-12">
 
+    <!-- Recall Key: one warm-up question when a student is picked (hidden if nothing is due) -->
+    <section id="recallCard" class="card hidden p-5 lg:col-span-12" aria-labelledby="recallTitle">
+      <div class="mb-1 flex items-center justify-between gap-2">
+        <h2 id="recallTitle" class="label">Warm-up</h2>
+        <button id="recallSkip" type="button" class="h-9 rounded-lg px-3 text-sm text-slate-400 transition-colors hover:text-slate-200">Skip for today</button>
+      </div>
+      <p class="mb-3 text-sm text-slate-400">One quick question from before, to keep it fresh.</p>
+      <form id="recallForm">
+        <label for="recallAnswer" id="recallQuestion" class="block text-base text-slate-100"></label>
+        <div id="recallRow" class="mt-2 flex max-w-xl gap-2">
+          <input id="recallAnswer" class="h-10 min-w-0 flex-1 rounded-lg border border-navy-700 bg-navy-900 px-3 font-mono text-sm" spellcheck="false" autocomplete="off">
+          <button type="submit" class="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary-hover">Check</button>
+        </div>
+        <p id="recallMessage" class="mt-2 text-sm" aria-live="polite"></p>
+      </form>
+    </section>
+
     <!-- Left: the photo -->
     <section class="card min-w-0 p-5 lg:col-span-3" aria-labelledby="photoTitle">
       <h2 id="photoTitle" class="label mb-3">Photo</h2>
@@ -278,6 +295,7 @@ const app = {
   validation: null,     // result of /api/check
   tutor: null,          // tutor view from the server
   error: null,
+  recall: null,         // today's warm-up: {id, text, attempt} (attempt 1, 2 or 3)
   students: [],         // [{id, name}] for the picker
   studentId: null,      // the chosen student (null = guest: nothing is saved)
   view: "work",         // "work" or "history"
@@ -929,6 +947,70 @@ function chooseStudent(id) {
   if (app.view === "history") renderHistory();
   if (app.view === "mind") renderMisconceptions();
   if (app.view === "map") renderMap();
+  loadRecall();
+}
+
+// --- Recall Key: the warm-up card (the server picks the question and checks the answer) ---
+
+async function loadRecall() {
+  app.recall = null;
+  $("recallCard").classList.add("hidden");
+  if (app.studentId === null) return;
+  try {
+    const data = await api(`/api/students/${app.studentId}/recall`);
+    if (!data.question) return;  // nothing due today
+    app.recall = { ...data.question, attempt: 1 };
+  } catch {
+    return;  // the warm-up is optional: never block the page
+  }
+  $("recallQuestion").textContent = app.recall.text;
+  $("recallAnswer").value = "";
+  $("recallRow").classList.replace("hidden", "flex");
+  $("recallSkip").textContent = "Skip for today";
+  showRecallMessage("", "");
+  $("recallCard").classList.remove("hidden");
+}
+
+function showRecallMessage(text, colour) {
+  $("recallMessage").textContent = text;
+  $("recallMessage").className = `mt-2 text-sm ${colour}`;
+}
+
+function finishRecall(text, colour) {
+  showRecallMessage(text, colour);
+  $("recallRow").classList.replace("flex", "hidden");
+  $("recallSkip").textContent = "Close";
+  app.recall = null;
+}
+
+async function answerRecall() {
+  const q = app.recall;
+  if (!q || !$("recallAnswer").value.trim()) return;
+  try {
+    const r = await postJson(`/api/students/${app.studentId}/recall/answer`,
+                             { question_id: q.id, answer: $("recallAnswer").value, attempt: q.attempt });
+    if (r.correct) {
+      const when = r.next_in_days === 1 ? "tomorrow" : r.next_in_days > 1 ? `in ${r.next_in_days} days` : "next time";
+      finishRecall(`Right! This one comes back ${when}.`, "text-emerald-300");
+    } else if (r.done) {
+      finishRecall("Not yet. No problem: we will try this one again next time.", "text-amber-300");
+    } else {
+      q.attempt += 1;  // wrong: show the clue (1st try) or the revision note (2nd try), then try again
+      showRecallMessage(r.clue ? `Clue: ${r.clue}` : `Revision note: ${r.note}`, "text-amber-300");
+    }
+  } catch (err) {
+    showRecallMessage(err.message, "text-red-300");
+  }
+}
+
+async function skipRecall() {
+  const q = app.recall;
+  $("recallCard").classList.add("hidden");
+  app.recall = null;
+  if (!q) return;  // the button said "Close"
+  try {
+    await postJson(`/api/students/${app.studentId}/recall/skip`, { question_id: q.id });
+  } catch { /* a skip that did not save just means the question shows again */ }
 }
 
 async function addStudent(name) {
@@ -1241,6 +1323,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     $("newStudentName").value = "";
   });
 
+  $("recallForm").addEventListener("submit", (e) => { e.preventDefault(); answerRecall(); });
+  $("recallSkip").addEventListener("click", skipRecall);
+
   // Drag and drop a photo onto the upload box
   const zone = $("dropZone");
   zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("border-blue-500"); });
@@ -1272,6 +1357,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   const saved = recall("mathxray.student");
   app.studentId = saved ? Number(saved) : null;
   await loadStudents();
+  loadRecall();
   await refreshStatus();
   if (!app.status) {
     app.error = "Could not reach the server. Is it still running?";

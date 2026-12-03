@@ -15,13 +15,14 @@ import sqlite3
 import uuid
 from collections import OrderedDict
 from pathlib import Path
+from datetime import date
 from typing import Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from backend import db, misconceptions, predictor
+from backend import db, misconceptions, predictor, recall
 from backend import extract as ex
 from backend.llm import available_models, is_mock, model_list
 from backend.tutor import LEVEL_NAMES, respond, set_language, start_tutoring
@@ -245,6 +246,47 @@ def diagnostic(req: DiagnosticRequest):
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {"correct": right}
+
+
+# --- Recall Key: one warm-up question when a student is picked (see recall.py) ---
+
+class RecallAnswerRequest(BaseModel):
+    question_id: str
+    answer: str
+    attempt: int = Field(1, ge=1, le=3)  # 1st try, 2nd (after the clue), 3rd (after the note)
+
+
+class RecallSkipRequest(BaseModel):
+    question_id: str
+
+
+@app.get("/api/students/{student_id}/recall")
+def recall_next(student_id: int):
+    """Today's warm-up question, or None if nothing is due. Only the text: never the answer."""
+    if db.get_student(student_id) is None:
+        raise HTTPException(404, "That student was not found.")
+    q = recall.pick_question(student_id, date.today())
+    return {"question": {"id": q["id"], "text": q["question"]} if q else None}
+
+
+@app.post("/api/students/{student_id}/recall/answer")
+def recall_answer(student_id: int, req: RecallAnswerRequest):
+    if db.get_student(student_id) is None:
+        raise HTTPException(404, "That student was not found.")
+    try:
+        return recall.answer(student_id, req.question_id, req.answer, req.attempt, date.today())
+    except ValueError as e:  # an unknown question id
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/students/{student_id}/recall/skip")
+def recall_skip(student_id: int, req: RecallSkipRequest):
+    if db.get_student(student_id) is None:
+        raise HTTPException(404, "That student was not found.")
+    if recall.find_question(req.question_id) is None:
+        raise HTTPException(400, "That warm-up question was not found.")
+    recall.skip(student_id, req.question_id, date.today())
+    return {"skipped": True}
 
 
 @app.exception_handler(Exception)

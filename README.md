@@ -60,6 +60,18 @@ equations (factorising, the quadratic formula, and completing the square with le
   Every prediction is labelled **"Hypothesis, not a result"**. Quadratic-related
   concepts come with a short check question that SymPy marks; other chapters honestly
   say "diagnostic coming soon".
+- **Recall Key (warm-up questions):** when a student is picked, they first get one short
+  question from [`backend/recall_questions.json`](backend/recall_questions.json) (15
+  questions, edit freely). SymPy checks the answer, so any equivalent form counts.
+  - **Spaced repetition:** a right answer comes back after 1 day, then 3, then 7 (and
+    every 7 after that). A wrong or skipped one comes back next session.
+  - **Order:** due questions about the student's own misconceptions first, then due
+    questions seen before, then new ones. Nothing due means no warm-up.
+  - **Never locked out:** wrong → a clue → wrong → a revision note (with different
+    numbers) → wrong → "next time". **Skip for today** is always there.
+  - **Feeds the tracker:** a wrong warm-up counts like a failed check question, and a
+    right one like a fix made alone, but only for a misconception already seen in real
+    work. A warm-up alone never labels a student, and a skip is not evidence.
 
 ---
 
@@ -182,7 +194,7 @@ sample, type steps by hand, and get the full check and tutor (hints come from te
 .venv\Scripts\python -m pytest
 ```
 
-About 190 tests. They never call Gemini: a fake is used, and `tests/conftest.py`
+About 270 tests. They never call Gemini: a fake is used, and `tests/conftest.py`
 removes the API key for every test as a safety net. The tests include the exact lines
 of real photos that were once mis-marked.
 
@@ -200,11 +212,13 @@ Read one photo from the command line (this **does** call Gemini, unless it is ca
 backend/
   main.py            FastAPI routes: /api/extract, /api/check, /api/reply, /api/language, /api/status,
                      /api/students, /api/students/{id}/history, /api/students/{id}/misconceptions,
-                     /api/concept-map, /api/diagnostic
+                     /api/concept-map, /api/diagnostic, /api/students/{id}/recall (+ /answer, /skip)
   db.py              student profiles and history (SQLite, Python's built-in sqlite3)
   misconceptions.py  misconception tracker: status rules, confidence, evidence
   concepts.json      the concept map: concepts, edges, check questions (edit freely)
   predictor.py       concept map colours, predictions, checking check-question answers
+  recall.py          Recall Key warm-up: question order, 1/3/7-day gaps, clue -> note -> skip
+  recall_questions.json  the warm-up questions, answers, clues and notes (edit freely)
   llm.py             the only file that talks to Gemini (model rotation, retries, timeouts)
   extract.py         photo -> steps (prompt, JSON check, retry, cache, samples)
   validate.py        THE CORE: parse each line and check it with SymPy
@@ -235,8 +249,6 @@ use, not committed). Live tutoring sessions are kept in memory.
 
 - **Check questions for more chapters** in the concept map (AP, trigonometry), so
   predictions there can be tested too.
-- **Spaced-repetition recall:** bring back a similar question a few days after a
-  mistake to check that the fix stuck.
 - **More chapters:** linear equations, polynomials, arithmetic progressions,
   trigonometry identities: the "same solutions as the line before" idea carries over.
 - Teacher view: which mistakes are most common in a class.

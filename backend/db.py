@@ -178,6 +178,33 @@ def mistakes(student_id):
     return [dict(r) for r in rows]
 
 
+def misconception_keys(student_id):
+    """The misconceptions last worked out for this student, e.g. ['sign_error']."""
+    with connect() as con:
+        rows = con.execute("SELECT key FROM misconceptions WHERE student_id = ?", (student_id,)).fetchall()
+    return [r["key"] for r in rows]
+
+
+def recall_items(student_id):
+    """Every warm-up question this student has answered, oldest result first."""
+    with connect() as con:
+        rows = con.execute(
+            "SELECT question_id, interval_days, due_date, last_result, updated_at FROM recall_items"
+            " WHERE student_id = ? ORDER BY updated_at, id", (student_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def save_recall_item(student_id, question_id, interval_days, due_date, result):
+    with connect() as con:
+        con.execute(
+            "INSERT INTO recall_items (student_id, question_id, interval_days, due_date, last_result, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (student_id, question_id) DO UPDATE SET interval_days = excluded.interval_days,"
+            " due_date = excluded.due_date, last_result = excluded.last_result, updated_at = excluded.updated_at",
+            (student_id, question_id, interval_days, due_date, result, _now()),
+        )
+
+
 def save_misconceptions(student_id, items):
     """Replace the student's stored misconceptions with a freshly worked-out list."""
     with connect() as con:

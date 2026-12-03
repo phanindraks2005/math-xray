@@ -16,7 +16,7 @@ attempts are the single source of truth.
 
 import json
 
-from backend import db
+from backend import db, recall
 
 # Error type (from validate.py) -> the misconception it suggests.
 MISCONCEPTIONS = {
@@ -34,9 +34,10 @@ def status(occurrences, failed_diagnostic, outcomes):
     """
     occurrences:       how many different attempts had this mistake
     failed_diagnostic: was a check question about it answered wrongly?
-    outcomes:          per attempt, oldest first: "alone" (fixed with only a nudge) or "helped"
+    outcomes:          per attempt (then per right warm-up), oldest first:
+                       "alone" (fixed with only a nudge) or "helped"
     """
-    earlier = occurrences - 2  # attempts before the last two
+    earlier = len(outcomes) - 2  # results before the last two
     if outcomes[-2:] == ["alone", "alone"] and (earlier >= 2 or failed_diagnostic):
         return "improving"
     if occurrences >= 3 or failed_diagnostic:
@@ -60,7 +61,7 @@ def confidence(status_name, occurrences):
 
 def summary(item):
     """One sentence for the student / teacher, matching the status."""
-    n = len(item["evidence"])
+    n = item["attempts"]  # real attempts only, not warm-up answers
     if item["status"] == "observed":
         return "Observed once, could be a slip."
     if item["status"] == "suspected":
@@ -73,9 +74,10 @@ def summary(item):
     return f"Seen in {n} different attempts."
 
 
-def track(rows):
+def track(rows, recall_rows=(), question_misconception=None):
     """
     rows: the student's attempts that had a mistake, oldest first (db.mistakes()).
+    recall_rows: their warm-up results (db.recall_items()); question_misconception: question id -> key.
     Returns one entry per misconception, with its status, confidence and evidence.
     """
     found = {}
@@ -98,10 +100,27 @@ def track(rows):
         fixed_alone = row["solved"] and row["max_level"] == 0
         item["outcomes"].append("alone" if fixed_alone else "helped")
 
+    for item in found.values():
+        item["attempts"] = len(item["evidence"])  # counted before warm-up results are added
+
+    # Warm-up results are extra evidence, but only for a misconception already seen in
+    # real work (a warm-up alone never labels a student).
+    for r in recall_rows:
+        key = question_misconception.get(r["question_id"])
+        if key not in found or r["last_result"] == "skipped":  # a skip is not evidence
+            continue
+        item = found[key]
+        item["evidence"].append({"attempt_id": None, "date": r["updated_at"][:10],
+                                 "question": f"Warm-up question ({r['last_result']})", "step": None, "line": ""})
+        if r["last_result"] == "wrong":
+            item["failed_diagnostic"] = True   # a check question about it was answered wrongly
+        elif r["last_result"] == "right":
+            item["outcomes"].append("alone")   # remembered it without help
+
     result = []
     for item in found.values():
-        item["status"] = status(len(item["evidence"]), item["failed_diagnostic"], item["outcomes"])
-        item["confidence"] = confidence(item["status"], len(item["evidence"]))
+        item["status"] = status(item["attempts"], item["failed_diagnostic"], item["outcomes"])
+        item["confidence"] = confidence(item["status"], item["attempts"])
         item["summary"] = summary(item)
         result.append(item)
     return sorted(result, key=lambda i: -i["confidence"])
@@ -109,6 +128,7 @@ def track(rows):
 
 def refresh(student_id):
     """Work out the student's misconceptions from their history, save them, and return them."""
-    items = track(db.mistakes(student_id))
+    bank = {q["id"]: q["misconception"] for q in recall.load_bank()}
+    items = track(db.mistakes(student_id), db.recall_items(student_id), bank)
     db.save_misconceptions(student_id, items)
     return items
