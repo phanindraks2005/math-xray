@@ -11,6 +11,7 @@ Output shape (same for real photos and for the cached samples):
   "steps": [{"n": 1, "raw": "...", "sympy": "...", "confidence": 0.95,
              "needs_confirm": False}, ...],
   "source": "llm" or "mock",
+  "model": the Gemini model that read the photo (None for samples),
   "warning": None or a message to show in the UI
 }
 
@@ -19,6 +20,7 @@ instead, so the demo never breaks.
 """
 
 import json
+import logging
 import mimetypes
 import re
 import sys
@@ -140,9 +142,11 @@ def _extract_with_llm(image_bytes, mime_type):
     """Ask Gemini to read the photo. If the JSON is bad, try once more."""
     prompt = PROMPT
     for attempt in (1, 2):
-        reply = ask_llm(prompt, image_bytes=image_bytes, mime_type=mime_type, json_output=True)
+        reply, model = ask_llm(prompt, image_bytes=image_bytes, mime_type=mime_type, json_output=True)
         try:
-            return check_extraction(json.loads(reply))  # json errors are ValueErrors too
+            result = check_extraction(json.loads(reply))  # json errors are ValueErrors too
+            result["model"] = model  # which Gemini model actually read the photo
+            return result
         except ValueError as e:
             problem = e
             prompt = PROMPT + f"\n\nYour last reply was not valid ({e}). Reply again with ONLY the JSON."
@@ -159,7 +163,8 @@ def extract(image_bytes=None, mime_type="image/jpeg", sample=DEFAULT_SAMPLE):
     """
     if is_mock() or image_bytes is None:
         result = load_sample(sample)
-        result.update(source="mock", warning=f"Demo mode: showing the saved example '{sample}'.")
+        result.update(source="mock", model=None,
+                      warning=f"Demo mode: showing the saved example '{sample}'.")
         return result
 
     check_image(image_bytes, mime_type)
@@ -170,6 +175,7 @@ def extract(image_bytes=None, mime_type="image/jpeg", sample=DEFAULT_SAMPLE):
         result = load_sample(sample)
         result.update(
             source="mock",
+            model=None,
             warning=f"Could not read the photo ({e}). Showing the saved example '{sample}' instead.",
         )
     return result
@@ -179,6 +185,7 @@ def extract(image_bytes=None, mime_type="image/jpeg", sample=DEFAULT_SAMPLE):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("Usage: python -m backend.extract path/to/photo.jpg")
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     photo = Path(sys.argv[1])
     mime = mimetypes.guess_type(photo.name)[0] or "application/octet-stream"
     print(json.dumps(extract(photo.read_bytes(), mime), indent=2, ensure_ascii=False))

@@ -1,6 +1,9 @@
 # Secrets: never commit real keys
 .env
 
+# Personal test photos of student work: keep them local
+photos/
+
 # Python
 __pycache__/
 *.pyc

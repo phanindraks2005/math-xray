@@ -8,16 +8,25 @@ It NEVER decides whether maths is correct - SymPy does that (validate.py).
 
 To switch provider (e.g. to Claude or OpenAI), rewrite ask_llm() below.
 Nothing else in the app needs to change.
+
+When Gemini is overloaded (a 5xx error such as 503 "high demand") we wait and
+retry, and if the main model stays busy we try a fallback model.
 """
 
+import logging
 import os
+import time
 
 from dotenv import load_dotenv
 
-load_dotenv()  # reads LLM_API_KEY and MOCK from the .env file
+load_dotenv()  # reads LLM_API_KEY, MOCK and the model names from the .env file
 
-MODEL = "gemini-2.5-flash"
-TIMEOUT_MS = 60_000  # give up after 60 seconds
+log = logging.getLogger("math_xray.llm")
+
+DEFAULT_MODEL = "gemini-3.5-flash"
+DEFAULT_FALLBACK_MODEL = "gemini-3.8-flash"
+TIMEOUT_MS = 60_000   # give up on a single request after 60 seconds
+RETRY_WAITS = [2, 5]  # if a model is busy: wait 2s and retry, then 5s and retry once more
 
 
 class LLMError(Exception):
@@ -27,6 +36,13 @@ class LLMError(Exception):
 def is_mock():
     """True when MOCK=1 in .env: skip the LLM entirely (offline demo)."""
     return os.getenv("MOCK", "0").strip() == "1"
+
+
+def models_to_try():
+    """[main model, fallback model] from .env (GEMINI_MODEL, GEMINI_FALLBACK_MODEL)."""
+    main = os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
+    fallback = os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or DEFAULT_FALLBACK_MODEL
+    return [main] if fallback == main else [main, fallback]
 
 
 _client = None  # created on first use, then reused
@@ -44,17 +60,36 @@ def _get_client():
     return _client
 
 
+def _call_with_retries(model, contents, config):
+    """
+    Call one model. If Gemini says it is busy (5xx), wait and try again.
+    Raises the last ServerError if it is still busy after all tries.
+    Other errors (bad key, unknown model: 4xx) are raised at once - retrying won't fix them.
+    """
+    from google.genai import errors
+
+    for attempt, wait in enumerate(RETRY_WAITS + [None], start=1):
+        try:
+            return _get_client().models.generate_content(model=model, contents=contents, config=config)
+        except errors.ServerError as e:
+            if wait is None:
+                raise
+            log.warning("%s is busy (attempt %d: %s). Retrying in %ss.", model, attempt, e.code, wait)
+            time.sleep(wait)
+
+
 def ask_llm(prompt, image_bytes=None, mime_type="image/jpeg", json_output=False):
     """
-    Send a prompt (and optionally one image) to Gemini and return its reply as text.
+    Send a prompt (and optionally one image) to Gemini.
 
+    Returns (reply_text, model_that_answered).
     json_output=True asks Gemini to reply with JSON only (we still check it ourselves).
     Raises LLMError with a clear message if anything goes wrong.
     """
     if is_mock():
         raise LLMError("MOCK=1 is set, so the LLM is switched off.")
 
-    from google.genai import types
+    from google.genai import errors, types
 
     contents = [prompt]
     if image_bytes is not None:
@@ -64,16 +99,24 @@ def ask_llm(prompt, image_bytes=None, mime_type="image/jpeg", json_output=False)
         temperature=0.2,  # low = more careful and repeatable
         response_mime_type="application/json" if json_output else "text/plain",
     )
-    try:
-        response = _get_client().models.generate_content(
-            model=MODEL, contents=contents, config=config
-        )
-    except LLMError:
-        raise
-    except Exception as e:  # network error, bad key, quota exceeded, ...
-        raise LLMError(f"Gemini request failed: {type(e).__name__}: {e}") from e
 
-    text = response.text
-    if not text:
-        raise LLMError("Gemini returned an empty reply (it may have been blocked).")
-    return text
+    models = models_to_try()
+    for model in models:
+        try:
+            response = _call_with_retries(model, contents, config)
+        except errors.ServerError as e:  # still busy after retries: try the next model
+            log.warning("%s still busy after %d tries, moving on.", model, len(RETRY_WAITS) + 1)
+            busy_error = e
+            continue
+        except LLMError:
+            raise
+        except Exception as e:  # network error, bad key, unknown model, quota exceeded, ...
+            raise LLMError(f"Gemini request failed ({model}): {type(e).__name__}: {e}") from e
+
+        text = response.text
+        if not text:
+            raise LLMError(f"Gemini ({model}) returned an empty reply (it may have been blocked).")
+        log.info("Answered by %s", model)
+        return text, model
+
+    raise LLMError(f"Gemini is busy or down (tried {', '.join(models)}): {busy_error}")

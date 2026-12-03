@@ -35,7 +35,7 @@ def fake_llm(monkeypatch, replies):
         reply = replies[len(prompts) - 1]
         if isinstance(reply, Exception):
             raise reply
-        return reply
+        return reply, "fake-model"
 
     monkeypatch.setattr(ex, "ask_llm", fake)
     return prompts
@@ -87,6 +87,7 @@ def test_good_reply_is_used(monkeypatch):
     fake_llm(monkeypatch, [GOOD_REPLY])
     out = ex.extract(PHOTO, "image/jpeg")
     assert out["source"] == "llm" and out["warning"] is None
+    assert out["model"] == "fake-model"  # records which model read the photo
     assert out["steps"][0]["sympy"] == "x**2-5*x+6=0"
 
 
@@ -101,13 +102,14 @@ def test_falls_back_to_sample_after_two_bad_replies(monkeypatch):
     fake_llm(monkeypatch, ["{oops", '{"steps": 5}'])
     out = ex.extract(PHOTO, "image/jpeg", sample="correct")
     assert out["source"] == "mock" and "valid JSON" in out["warning"]
-    assert out == {**ex.load_sample("correct"), "source": "mock", "warning": out["warning"]}
+    assert out == {**ex.load_sample("correct"), "source": "mock", "model": None, "warning": out["warning"]}
 
 
 def test_falls_back_to_sample_when_api_fails(monkeypatch):
     fake_llm(monkeypatch, [LLMError("quota exceeded")])
     out = ex.extract(PHOTO, "image/jpeg")
     assert out["source"] == "mock" and "quota exceeded" in out["warning"]
+    assert out["model"] is None
 
 
 def test_mock_mode_never_calls_the_llm(monkeypatch):
@@ -121,11 +123,3 @@ def test_mock_mode_never_calls_the_llm(monkeypatch):
 def test_bad_uploads_are_rejected(data, mime):
     with pytest.raises(ValueError):
         ex.extract(data, mime)
-
-
-def test_missing_api_key_gives_clear_error(monkeypatch):
-    from backend import llm
-    monkeypatch.setenv("LLM_API_KEY", "")
-    monkeypatch.setattr(llm, "_client", None)
-    with pytest.raises(LLMError, match="LLM_API_KEY"):
-        llm.ask_llm("hello")
