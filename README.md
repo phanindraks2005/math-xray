@@ -1,0 +1,208 @@
+# Math X-Ray
+
+**Find the first step where a student's working broke, then guide them to fix it themselves.**
+
+A Class 10 student uploads a photo of a maths question and their handwritten attempt.
+Math X-Ray reads the handwriting, checks every line, highlights the **first** line where
+the reasoning went wrong, and walks the student through fixing it with hints that get
+stronger only if they need them. It never gives away the answer.
+
+Built as a prototype for the Seekho AI Intern Stage 1 assignment. Scope: quadratic
+equations (factorising, the quadratic formula, and completing the square with letters).
+
+**Demo video:** _link coming soon_
+
+---
+
+## How it works
+
+```
+ photo ──► Gemini reads the handwriting ──► editable steps ──► student confirms
+                (extract.py)                                        │
+                                                                    ▼
+          hints, ladder levels 0-4 ◄── tutor.py ◄── SymPy checks every line
+          (Gemini writes the words;          │          (validate.py, formula.py)
+           SymPy checks every reply)         ▼
+                                    Counterexample Lab: a small number
+                                    experiment that shows the mistake
+                                    (counterexample.py)
+```
+
+1. **Read.** Gemini turns the photo into lines of maths (JSON). It is told to copy
+   mistakes exactly and give each line a confidence score. Lines below 70% confidence
+   are shown grey with "Please confirm this step". The student can edit any line.
+2. **Check.** SymPy compares each line with the line before it. A line is correct when
+   it has exactly the same real solutions. The first line that changes them is the
+   **first error** (red). Later lines that follow correctly from a wrong line are
+   **carried** (amber).
+3. **Name the mistake.** Simple, deterministic checks: sign error, arithmetic slip,
+   zero-product rule used wrongly, wrong coefficient, discriminant error, wrong formula.
+   If none fits, the LLM may suggest a misconception, clearly labelled **Hypothesis**.
+4. **Show it.** The Counterexample Lab picks a small number and shows that the two
+   lines disagree, e.g. "Your step says (x+2)(x-3) is the same as x^2-5x+6. Try x = 1:
+   x^2-5x+6 = 2, but (x+2)(x-3) = -6." Every number is computed, never written by the LLM.
+5. **Guide.** A hint ladder: 0 nudge, 1 concept, 2 a small question with a number,
+   3 a worked example with different numbers, 4 a fuller explanation. A right reply
+   gets brief praise and the student carries on alone. A wrong reply moves one level up,
+   explained differently. A quick learner finishes at level 0-1; a confused learner
+   climbs to 3-4. Same logic for both: only the student's replies decide.
+
+### Why SymPy decides correctness, not the LLM
+
+Language models are good at reading handwriting and writing friendly explanations, but
+they can make arithmetic mistakes and can be talked into agreeing with a wrong answer.
+For a tutor that tells a student "this line is wrong", that is not acceptable. So:
+
+- **The LLM never judges maths.** It only reads the photo and writes hint text.
+- **SymPy (a computer algebra system) decides** whether every line, every reply and
+  the final answer are correct.
+- **Every number shown** (in the Counterexample Lab or the level-2 question) is
+  computed by substitution.
+- **The answer-leak guard** checks every hint with SymPy before it is shown. It rejects
+  any hint that states a solution (even disguised, like "x = 6 - 4"), contains a correct
+  factor the student never wrote, writes a correct version of the wrong line, or gives a
+  corrected value (like "c = 15"). A rejected hint is rewritten once, then replaced by a
+  safe built-in template.
+
+### What the checker understands
+
+- Equations, plain expressions, "x = 2 or x = 3", "x = 2, x = 3".
+- Quadratic-formula working: coefficient lines `a = 1, b = -8, c = 15`, the formula
+  itself, `±` (also `+-`), `D = b^2 - 4ac = 64 - 60 = 4`, value lines with no `x =`.
+- How students actually write: `x1,2 =`, `x₁ =` / `x₂ =` answers on separate lines,
+  lines starting with `=`, chains like `x1 = (8+2)/2 = 10/2 = 5`, multiplication dots
+  (`4.1.15` means 4 × 1 × 15; `2.1` is tried as a decimal and as 2 × 1), a fraction bar
+  written on one line.
+- Letter questions such as `ax^2 + bx + c = 0` (deriving the formula). Lines with
+  letters are compared by putting in 5 sets of random numbers for a, b, c (fixed seed,
+  so results are reproducible). Dividing by a letter is allowed and noted
+  ("Assumes a ≠ 0").
+
+### Built for the Gemini free tier
+
+- Models rotate from a list (`GEMINI_MODELS`). A model that runs out of quota (429) is
+  skipped for the rest of the run; a busy model (503) gets one short retry for photos.
+- Hints use the lightest model first, a 10-second limit, and fall back to built-in
+  templates at once, so the student never waits long.
+- Every successful reading is cached (`cache/<sha256 of the image>.json`): the same
+  photo never costs a second API call.
+- If a photo can't be read, the student gets empty fields to type their working by
+  hand. A sample is never swapped in silently.
+- A badge shows how many models still have quota.
+
+---
+
+## Setup
+
+Needs **Python 3.10+**. On Windows (PowerShell), from the project folder:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+```
+
+Open `.env` and paste your Gemini API key after `LLM_API_KEY=`
+(get one at https://aistudio.google.com). Never commit `.env`; it is in `.gitignore`.
+
+On macOS / Linux use `.venv/bin/python` instead of `.venv\Scripts\python`, and
+`cp .env.example .env`.
+
+### Run
+
+```powershell
+.venv\Scripts\python -m uvicorn backend.main:app --reload
+```
+
+Open http://127.0.0.1:8000.
+
+**Offline demo (no API calls at all):** set `MOCK=1` in `.env`. You can still pick a
+sample, type steps by hand, and get the full check and tutor (hints come from templates).
+
+### Settings (`.env`)
+
+| Setting | Meaning |
+|---|---|
+| `LLM_API_KEY` | Your Gemini API key |
+| `GEMINI_MODELS` | Comma-separated models, strongest first. Photos use this order; hints the reverse. |
+| `MOCK` | `1` = never call Gemini (offline demo), `0` = normal |
+
+### Test
+
+```powershell
+.venv\Scripts\python -m pytest
+```
+
+About 190 tests. They never call Gemini: a fake is used, and `tests/conftest.py`
+removes the API key for every test as a safety net. The tests include the exact lines
+of real photos that were once mis-marked.
+
+Read one photo from the command line (this **does** call Gemini, unless it is cached):
+
+```powershell
+.venv\Scripts\python -m backend.extract C:\path\to\photo.jpg
+```
+
+---
+
+## Project structure
+
+```
+backend/
+  main.py            FastAPI routes: /api/extract, /api/check, /api/reply, /api/language, /api/status
+  llm.py             the only file that talks to Gemini (model rotation, retries, timeouts)
+  extract.py         photo -> steps (prompt, JSON check, retry, cache, samples)
+  validate.py        THE CORE: parse each line and check it with SymPy
+  formula.py         quadratic-formula checks: -b, b^2 - 4ac, 2a
+  counterexample.py  the Counterexample Lab (number experiments)
+  tutor.py           hint ladder, answer-leak guard, English / Hinglish
+frontend/index.html  the whole UI (Tailwind + KaTeX + plain JavaScript)
+samples/             saved examples: correct, sign_error, zero_product
+tests/               pytest tests for every module
+```
+
+No database: tutoring sessions are kept in memory.
+
+## Known limits
+
+- Quadratic equations only, one unknown.
+- The formula-piece checks expect the usual shape `(-b ± sqrt(b^2 - 4ac))/(2a)`; other
+  shapes are still checked for correctness, just not named as precisely.
+- Letter questions are checked with 5 sets of numbers, not a symbolic proof. With a
+  fixed seed this is reproducible, and in practice very reliable for school algebra.
+- The leak guard compares parsed maths, so a split middle term written as one line
+  (`x^2 - 2x - 3x + 6 = 0`) looks like a harmless restatement of the question.
+- Sessions are lost when the server restarts.
+
+## Roadmap
+
+- **Misconception predictor across chapters:** learn from each student's history which
+  mistakes they tend to make (e.g. sign slips when moving terms) and warn before they
+  happen in new chapters.
+- **Knowledge graph:** link each mistake to the concept underneath it (signs →
+  factorising → quadratic formula), so a hint can go back to the real gap.
+- **Spaced-repetition recall:** bring back a similar question a few days after a
+  mistake to check that the fix stuck.
+- **More chapters:** linear equations, polynomials, arithmetic progressions,
+  trigonometry identities: the "same solutions as the line before" idea carries over.
+- Teacher view: which mistakes are most common in a class.
+
+## Credits
+
+Open-source libraries used (thank you to their authors):
+
+| Library | Used for | License |
+|---|---|---|
+| [SymPy](https://www.sympy.org) | all maths checking | BSD-3-Clause |
+| [FastAPI](https://fastapi.tiangolo.com) | web server | MIT |
+| [Uvicorn](https://www.uvicorn.org) | running the server | BSD-3-Clause |
+| [python-multipart](https://github.com/Kludex/python-multipart) | photo uploads | Apache-2.0 |
+| [python-dotenv](https://github.com/theskumar/python-dotenv) | reading `.env` | BSD-3-Clause |
+| [google-genai](https://github.com/googleapis/python-genai) | Gemini API client | Apache-2.0 |
+| [pytest](https://pytest.org) | tests | MIT |
+| [HTTPX](https://www.python-httpx.org) | API tests (FastAPI TestClient) | BSD-3-Clause |
+| [Tailwind CSS](https://tailwindcss.com) | page styling | MIT |
+| [KaTeX](https://katex.org) | rendering maths | MIT |
+| [Inter](https://rsms.me/inter/), [JetBrains Mono](https://www.jetbrains.com/lp/mono/) | fonts | SIL OFL 1.1 |
+
+Handwriting reading and hint wording: Google Gemini.
