@@ -2,6 +2,8 @@
 
 **Find the first step where a student's working broke, then guide them to fix it themselves.**
 
+▶ **[Demo video (Loom, under 5 min)](https://www.loom.com/share/5c05e5b6c70f499e8209845de08e32c2)**
+
 A Class 10 student uploads a photo of a maths question and their handwritten attempt.
 Math X-Ray reads the handwriting, checks every line, highlights the **first** line where
 the reasoning went wrong, and walks the student through fixing it with hints that get
@@ -9,8 +11,6 @@ stronger only if they need them. It never gives away the answer.
 
 Built as a prototype for the Seekho AI Intern Stage 1 assignment. Scope: quadratic
 equations (factorising, the quadratic formula, and completing the square with letters).
-
-**Demo video:** _link coming soon_
 
 ---
 
